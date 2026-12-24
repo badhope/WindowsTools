@@ -1,0 +1,16 @@
+appname=langbot
+version=@VERSION@
+display_name=LangBot
+desc=基于 LLM 的多平台智能对话机器人，支持 QQ、微信、飞书、钉钉、Telegram 等十余种即时通讯平台，内置 Web 管理界面和 AI Agent 能力。
+platform=@PLATFORM@
+source=thirdparty
+maintainer=LangBot
+maintainer_url=https://langbot.app
+service_port=${wizard_port}
+checkport=true
+os_min_version=1.2.1200
+desktop_uidir=ui
+desktop_applaunchname=langbot.main
+ctl_stop=true
+install_dep_apps=nodejs_v22:python312
+changelog=优化首次安装和升级时的依赖安装。离线版内置对应架构的 Python 依赖，在线版优先使用国内镜像。

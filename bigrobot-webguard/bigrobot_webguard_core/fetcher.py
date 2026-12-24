@@ -1,0 +1,243 @@
+"""SSRF 安全的网页抓取器：逐跳校验重定向 + 流式限长 + 正文提取。
+
+移植自 BigRobot `core/tools.py::tool_read_webpage` / `_extract_main_text` /
+`_html_to_text` 与 `core/extensions.py::install_from_url` 的逐跳校验思路（MIT），
+改成不依赖全局配置的纯异步函数，便于测试与在 LangBot 插件里复用。
+"""
+from __future__ import annotations
+
+import html as _html
+import os
+import re
+from dataclasses import asdict, dataclass
+from typing import Callable, Optional
+from urllib.parse import urljoin
+
+import httpx
+
+from . import url_guard
+from .url_guard import MAX_BYTES, MAX_REDIRECTS, UnsafeUrl
+
+MAX_CHARS = 6000
+MIN_CHARS = 200
+DEFAULT_CHARS = 2000
+
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; LangBot-BigRobotWebguard/0.1)",
+    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.1",
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+}
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
+_TEXTUAL_TYPES = ("text/", "application/xhtml", "application/xml", "application/json")
+
+UrlChecker = Callable[[str], str]
+
+
+@dataclass
+class FetchResult:
+    ok: bool = False
+    url: str = ""
+    final_url: str = ""
+    status: int = 0
+    title: str = ""
+    text: str = ""
+    chars: int = 0
+    truncated: bool = False
+    redirects: int = 0
+    content_type: str = ""
+    error: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _ok(url: str, **kw) -> dict:
+    return FetchResult(ok=True, url=url, **kw).to_dict()
+
+
+def _fail(url: str, error: str, **kw) -> dict:
+    return FetchResult(ok=False, url=url, error=error, **kw).to_dict()
+
+
+def _clamp_chars(value) -> int:
+    try:
+        n = int(str(value))
+    except (TypeError, ValueError):
+        return DEFAULT_CHARS
+    return max(MIN_CHARS, min(MAX_CHARS, n))
+
+
+def _html_to_text(raw: str) -> str:
+    text = re.sub(r"(?is)<(script|style|noscript|svg|template)[^>]*>.*?</\1>", " ", raw or "")
+    text = re.sub(r"(?is)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>|</section>|</article>", "\n", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = _html.unescape(text)
+    text = re.sub(r"[ \t\xa0\r]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def extract_main_text(raw: str) -> str:
+    """HTML → 正文。优先 trafilatura（若已安装），失败/未装时退回正则清洗。"""
+    if not raw:
+        return ""
+    if "<" in raw:  # 纯 JSON / 纯文本不必过正文抽取
+        try:
+            import trafilatura  # type: ignore
+
+            out = trafilatura.extract(
+                raw,
+                include_comments=False,
+                include_tables=True,
+                include_links=False,
+                favor_precision=True,
+                deduplicate=True,
+            )
+            if out and out.strip():
+                return out.strip()
+        except Exception:  # 解析失败不能阻断读取（HTML 畸形很常见）
+            pass
+    return _html_to_text(raw)
+
+
+def extract_title(raw: str) -> str:
+    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw or "")
+    if not m:
+        return ""
+    return re.sub(r"\s+", " ", _html.unescape(m.group(1))).strip()[:200]
+
+
+def _charset_of(content_type: str) -> str:
+    m = re.search(r"charset=([\w\-]+)", (content_type or "").lower())
+    return m.group(1) if m else ""
+
+
+def _verify_option() -> str | bool:
+    """用系统 CA 包校验证书。LangBot 插件 worker 会裁掉环境变量（包括
+    SSL_CERT_FILE），导致默认 CA 路径不信任本机代理证书；这里显式回退到
+    操作系统信任库，不关闭 TLS 校验。"""
+    for path in (os.environ.get("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt",
+                 "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"):
+        if path and os.path.isfile(path):
+            return path
+    return True
+
+
+def _decode(raw: bytes, content_type: str) -> str:
+    candidates = []
+    cs = _charset_of(content_type)
+    if cs:
+        candidates.append(cs)
+    # 常见中文站声明错误时的兜底：先用 utf-8，失败再试 gb18030
+    candidates += ["utf-8", "gb18030"]
+    for enc in candidates:
+        try:
+            return raw.decode(enc)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+async def safe_fetch(
+    url: str,
+    *,
+    max_chars: int = DEFAULT_CHARS,
+    max_bytes: int = MAX_BYTES,
+    max_redirects: int = MAX_REDIRECTS,
+    timeout_s: float = 15.0,
+    url_checker: Optional[UrlChecker] = None,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+) -> dict:
+    """抓取公网网页并返回纯文本。任何失败都返回 ok=False 的 dict，不抛网络异常。"""
+    checker: UrlChecker = url_checker or url_guard.check_url
+    try:
+        current = checker(url)
+    except UnsafeUrl as exc:
+        return _fail(str(url or ""), f"这个链接不能打开：{exc}")
+
+    limit_chars = _clamp_chars(max_chars)
+    limit_bytes = max(1024, min(int(max_bytes), 20_000_000))
+    hops_allowed = max(0, min(int(max_redirects), 10))
+    timeout = httpx.Timeout(max(1.0, min(float(timeout_s), 60.0)))
+    redirects = 0
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            verify=_verify_option(),
+            follow_redirects=False,
+            headers=_HEADERS,
+            transport=transport,
+        ) as client:
+            while True:
+                async with client.stream("GET", current) as resp:
+                    status = resp.status_code
+                    if status in _REDIRECT_CODES:
+                        location = resp.headers.get("location") or resp.headers.get("Location") or ""
+                        if not location:
+                            return _fail(url, "页面返回重定向但没有 Location 头", status=status, redirects=redirects)
+                        redirects += 1
+                        if redirects > hops_allowed:
+                            return _fail(url, f"重定向次数超过上限（{hops_allowed} 跳），已停止", status=status, redirects=redirects)
+                        nxt = urljoin(str(resp.url), location.strip())
+                        try:
+                            current = checker(nxt)
+                        except UnsafeUrl as exc:
+                            return _fail(url, f"重定向目标不能访问：{exc}", status=status, redirects=redirects)
+                        continue
+
+                    content_type = (resp.headers.get("content-type") or "").strip()
+                    ctype_l = content_type.lower()
+                    if ctype_l and not any(t in ctype_l for t in _TEXTUAL_TYPES):
+                        return _fail(url, f"不支持的内容类型：{content_type.split(';')[0][:60]}（只抓文本/网页）",
+                                     status=status, redirects=redirects, content_type=content_type)
+
+                    if status >= 400:
+                        return _fail(url, f"页面返回 HTTP {status}", status=status,
+                                     redirects=redirects, content_type=content_type)
+
+                    chunks: list[bytes] = []
+                    total = 0
+                    truncated = False
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        if total + len(chunk) > limit_bytes:
+                            chunks.append(chunk[: limit_bytes - total])
+                            truncated = True
+                            break
+                        chunks.append(chunk)
+                        total += len(chunk)
+                    raw = b"".join(chunks)
+                    final_url = str(resp.url)
+                    break
+    except httpx.TimeoutException:
+        return _fail(url, "抓取超时", redirects=redirects)
+    except httpx.HTTPError as exc:
+        return _fail(url, f"打不开这个页面（{type(exc).__name__}）", redirects=redirects)
+    except UnsafeUrl as exc:  # 理论上前面已处理，兜底
+        return _fail(url, f"这个链接不能打开：{exc}", redirects=redirects)
+    except Exception as exc:  # noqa: BLE001 —— 抓取器不向对话管线抛异常
+        return _fail(url, f"抓取出错（{type(exc).__name__}: {exc}）"[:200], redirects=redirects)
+
+    text = extract_main_text(_decode(raw, content_type))
+    if not text.strip():
+        return _fail(url, "页面打开了，但没有可读文字（可能是纯图或需要登录）",
+                     status=status, final_url=final_url, redirects=redirects,
+                     content_type=content_type, truncated=truncated)
+    title = extract_title(_decode(raw[:200_000], content_type)) if "html" in ctype_l or "<title" in text[:2000].lower() else ""
+    if len(text) > limit_chars:
+        text = text[:limit_chars]
+        truncated = True
+    return _ok(
+        url,
+        final_url=final_url,
+        status=status,
+        title=title,
+        text=text,
+        chars=len(text),
+        truncated=truncated,
+        redirects=redirects,
+        content_type=content_type,
+    )

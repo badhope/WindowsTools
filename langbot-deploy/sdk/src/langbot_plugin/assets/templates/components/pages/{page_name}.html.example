@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ page_label }}</title>
+  <link rel="stylesheet" href="/api/v1/plugins/_sdk/page-ui.css">
+</head>
+<body class="lb-page">
+  <main class="lb-card lb-stack">
+    <h1 class="lb-title" data-i18n="title">{{ page_label }}</h1>
+    <p class="lb-muted" data-i18n="description">This is the {{ page_label }} page.</p>
+  </main>
+
+  <!-- Load the LangBot Page SDK -->
+  <script src="/api/v1/plugins/_sdk/page-sdk.js"></script>
+  <script>
+    langbot.onReady(function(ctx) {
+      console.log('Page SDK ready');
+    });
+  </script>
+</body>
+</html>

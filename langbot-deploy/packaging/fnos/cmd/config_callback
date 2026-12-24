@@ -1,0 +1,5 @@
+#!/bin/bash
+# cmd/config_callback - post-config hook
+# Port configuration is applied by install and upgrade callbacks.
+
+exit 0

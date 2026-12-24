@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: bigrobot_action
+  label:
+    en_US: BigRobot platform action
+    zh_Hans: 平台动作（风险分级）
+  description:
+    en_US: 'Inspect or act on the QQ bot platform through a risk-tiered registry (L0 read-only, L1 reversible, L2 destructive requiring human approval).'
+    zh_Hans: '通过风险分级注册表查询或操作 QQ 机器人平台：L0 只读、L1 可逆写、L2 破坏性（必须管理员审批）。'
+spec:
+  parameters:
+    type: object
+    properties:
+      action:
+        type: string
+        description: 'Action name from the registry, e.g. get_group_list, get_group_member_list, get_group_info, get_login_info, get_status, get_message, send_message, delete_message, mute_member, unmute_member, set_group_card, set_group_name, kick_member, leave_group, set_group_admin.'
+      params:
+        type: object
+        description: 'Action arguments, e.g. {"group_id": "123456"} or {"group_id": "123456", "user_id": "20002", "duration": 60}. Only declared arguments are accepted; unknown ones are dropped.'
+        additionalProperties: true
+    required:
+    - action
+    additionalProperties: false
+  llm_prompt: |
+    Risk-tiered platform action tool. Use it when the user asks about the group, its members, the bot account, or wants a real platform action (send/recall a message, mute, change group card, kick, etc.).
+
+    Rules:
+    - Read-only (L0) actions like get_group_list / get_group_info / get_group_member_list / get_group_member_info / get_login_info / get_status / get_message run directly — use them to answer questions with real data instead of guessing.
+    - Write (L1) actions such as send_message / delete_message / mute_member / set_group_card may be executed or denied depending on the deployment's authorization; report the returned status truthfully.
+    - Destructive (L2) actions such as kick_member / leave_group / set_group_admin / set_group_special_title NEVER run immediately. The tool returns {"status":"pending_approval","approval_id":...}. Tell the user an approval request was created and show the approval_id; never claim the action is done until an admin approves and you are told the result.
+    - If status is "denied" or "error", relay the reason plainly; do not retry the same call in a loop.
+    - Do not invent group IDs or user IDs.
+execution:
+  python:
+    path: action.py
+    attr: BigRobotAction

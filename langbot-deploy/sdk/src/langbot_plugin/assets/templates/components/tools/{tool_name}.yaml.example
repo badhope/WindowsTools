@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: {{ tool_name }}
+  label:
+    en_US: {{ tool_label }}
+    zh_Hans: {{ tool_label }}
+    th_TH: {{ tool_label }}
+    vi_VN: {{ tool_label }}
+    es_ES: {{ tool_label }}
+  description:
+    en_US: {{ tool_description | yaml_string }}
+    zh_Hans: {{ tool_description | yaml_string }}
+    th_TH: {{ tool_description | yaml_string }}
+    vi_VN: {{ tool_description | yaml_string }}
+    es_ES: {{ tool_description | yaml_string }}
+spec:
+  parameters: {}
+  llm_prompt: {{ tool_description | yaml_string }}
+execution:
+  python:
+    path: {{ tool_name }}.py
+    attr: {{ tool_attr }}

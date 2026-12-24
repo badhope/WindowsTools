@@ -1,0 +1,78 @@
+# BigRobot
+
+<p align="center">
+  <img src="brand/bigrobot-logo.svg" width="128" alt="BigRobot logo" />
+</p>
+
+BigRobot 是基于 LangBot 社区版 v4.12.4 定制的群聊机器人工作台：保留 LangBot 的机器人、处理器、知识库、插件、定时任务与可观测能力，并做了中文化、BigRobot 品牌替换，以及一组面向 QQ 群聊场景的安全与拟人化插件。
+
+## 界面预览
+
+![BigRobot 仪表盘](docs/screenshots/dashboard.png)
+
+| 扩展管理 | 梗图示例 |
+| --- | --- |
+| ![扩展管理](docs/screenshots/extensions.png) | ![梗图示例](docs/screenshots/emotes.png) |
+
+## 核心能力
+
+- **群聊护栏**：提示词注入拦截、系统提示/密钥泄露拦截、机器人乒乓循环检测、拟人发送节流。
+- **动作风控**：31 个平台动作按 L0 / L1 / L2 风险分级，高危动作人工审批，SHA-256 审计哈希链。
+- **安全抓取**：`safe_fetch_url` 只允许公网 HTTP/HTTPS，拦截内网地址、云元数据、非 HTTP 协议与重定向绕过。
+- **表情与梗图**：QQ 原生小黄脸渲染、可检索梗图库、长回复拟人分段。
+- **角色与质量闸门**：15 张角色卡、人设注入，支持 audit / rewrite / ensemble 输出质量检查。
+- **知识库与长期记忆**：LangRAG 混合检索、Chroma 本地向量库、GeneralParsers 文档解析、LongTermMemory 会话级记忆。
+- **中文界面与品牌**：默认简体中文，登录页、仪表盘、设置面板与扩展页面统一为 BigRobot 视觉。
+
+## 仓库结构
+
+```
+bigrobot-guard/       群聊护栏插件
+bigrobot-actions/     动作风险分级、审批与审计插件
+bigrobot-webguard/    SSRF 安全抓取插件
+bigrobot-emotes/      QQ 表情、梗图库与拟人分段插件
+bigrobot-persona/     角色卡、人设注入与质量闸门插件
+langbot-deploy/       定制后的 LangBot v4.12.4 应用源码
+brand/                BigRobot Logo 与图标源文件
+assets/emotes/        内置示例梗图
+docs/                 使用说明与界面截图
+```
+
+每个插件目录下的 `dist/` 保存了可直接安装的 `.lbpkg` 包；修改源码后可在插件目录执行 `lbp build` 重新打包。
+
+## 快速开始
+
+1. 进入 `langbot-deploy/`，按其中的部署说明安装 Python / Node.js 依赖并构建前端。
+2. 启动 LangBot：`uv run --no-sync main.py`（首次需要先执行依赖同步）。
+3. 打开管理后台，在「扩展 → 添加扩展」中逐个上传 `bigrobot-*/dist/*.lbpkg`，按提示授予插件所需权限。
+4. 在「模型配置」中添加自己的 OpenAI 兼容模型供应商与模型；如需本地嵌入，可启用 Chroma 内置嵌入。
+5. 在机器人设置中配置管理员，即可使用 `/guard`、`/actions`、`/persona`、`/emote`、`/webguard` 等命令。
+
+更详细的操作与命令说明见 [docs/USAGE.md](docs/USAGE.md)。
+
+## 插件列表
+
+| 插件 | 说明 |
+| --- | --- |
+| `bigrobot-guard` | 乒乓循环护栏、拟人节流、提示词注入与泄露护栏 |
+| `bigrobot-actions` | 动作注册表、风险分级、人工审批与审计链 |
+| `bigrobot-webguard` | 公网安全抓取与 SSRF 防护 |
+| `bigrobot-emotes` | QQ 表情渲染、梗图库检索、长回复拟人分段 |
+| `bigrobot-persona` | 角色卡、人设注入与回复质量闸门 |
+
+## 开发与测试
+
+```bash
+# 插件示例
+cd bigrobot-guard
+python -m pytest tests -q
+lbp build
+
+# 前端示例
+cd langbot-deploy/web
+npm run build
+```
+
+## 许可证与致谢
+
+本项目基于 [LangBot](https://github.com/langbot-app/LangBot) 社区版 v4.12.4 修改，遵循 Apache License 2.0；原 LangBot 的版权与许可声明保留在 `LICENSE` 中。BigRobot 品牌标识、中文界面改动与 `bigrobot-*` 插件为本项目新增内容。

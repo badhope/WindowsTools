@@ -1,0 +1,37 @@
+# Runtime / secrets
+.env
+.env.*
+*.key
+.admin-password
+.admin-token
+.bigrobot-api-key
+.astra-config.json
+.astra-provider-uuid
+.bot-uuid
+.bigrobot-kb-uuid
+.bigrobot-memory-kb-uuid
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+langbot-deploy/web/dist/
+tsconfig.tsbuildinfo
+
+# Runtime data
+langbot-deploy/data/
+langbot-deploy/temp/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

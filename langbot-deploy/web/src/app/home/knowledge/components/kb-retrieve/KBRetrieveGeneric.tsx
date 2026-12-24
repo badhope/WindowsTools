@@ -1,0 +1,175 @@
+import React, { useState } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useTranslation } from 'react-i18next';
+import type {
+  KnowledgeBaseFile,
+  RetrieveResult,
+} from '@/app/infra/entities/api';
+import { CustomApiError } from '@/app/infra/entities/common';
+import { toast } from 'sonner';
+import { DocumentMarkdown } from '../kb-docs/DocumentReader';
+
+interface KBRetrieveGenericProps {
+  kbId: string;
+  files?: KnowledgeBaseFile[];
+  onOpenSource?: (fileId: string, page?: number, passage?: string) => void;
+  showDistance?: boolean;
+  retrieveFunction: (
+    kbId: string,
+    query: string,
+  ) => Promise<{ results: RetrieveResult[] }>;
+  getResultTitle?: (result: RetrieveResult) => string;
+}
+
+/**
+ * Generic knowledge base retrieve component
+ * Supports both builtin and external knowledge bases
+ */
+export default function KBRetrieveGeneric({
+  kbId,
+  retrieveFunction,
+  getResultTitle,
+  files = [],
+  onOpenSource,
+  showDistance = true,
+}: KBRetrieveGenericProps) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<RetrieveResult[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleRetrieve = async () => {
+    if (!query.trim()) return;
+
+    setLoading(true);
+    try {
+      setResults([]);
+      setSearched(false);
+      const response = await retrieveFunction(kbId, query);
+      setResults(response.results);
+      setSearched(true);
+    } catch (error) {
+      console.error('Retrieve failed:', error);
+      toast.error(t('knowledge.retrieveError') + (error as CustomApiError).msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getTitle = (result: RetrieveResult): string => {
+    if (getResultTitle) {
+      return getResultTitle(result);
+    }
+    // Default: use document_name from metadata, fallback to file_id or id
+    return (
+      (result.metadata.document_name as string) ||
+      (result.metadata.file_id as string) ||
+      result.id
+    );
+  };
+
+  /**
+   * Extract text content from the content array
+   * The content array may contain multiple items with type 'text'
+   */
+  const extractTextFromContent = (result: RetrieveResult): string => {
+    // First try to get content from the new format
+    if (result.content && Array.isArray(result.content)) {
+      const textParts = result.content
+        .filter((item) => item.type === 'text' && item.text)
+        .map((item) => item.text);
+
+      if (textParts.length > 0) {
+        return textParts.join('\n\n');
+      }
+    }
+
+    return '';
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('knowledge.queryPlaceholder')}
+          onKeyDown={(e) => e.key === 'Enter' && handleRetrieve()}
+        />
+        <Button onClick={handleRetrieve} disabled={loading || !query.trim()}>
+          {t('knowledge.query')}
+        </Button>
+      </div>
+
+      <div className="space-y-3">
+        {searched && results.length === 0 && !loading && (
+          <p className="text-muted-foreground">{t('knowledge.noResults')}</p>
+        )}
+
+        {loading ? (
+          <p className="text-muted-foreground">{t('common.loading')}</p>
+        ) : (
+          results.map((result) => {
+            const source = files.find(
+              (file) => file.uuid === result.metadata.file_id,
+            );
+            const title =
+              source?.display_name || source?.file_name || getTitle(result);
+            const page = result.metadata.page;
+            return (
+              <Card key={result.id} className="w-full">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex min-w-0 items-center justify-between gap-3 text-sm font-medium">
+                    {source && onOpenSource ? (
+                      <button
+                        type="button"
+                        className="min-w-0 truncate text-start text-primary hover:underline"
+                        title={title}
+                        onClick={() =>
+                          onOpenSource(
+                            source.uuid,
+                            source.artifact_id &&
+                              /\.pdf$/i.test(source.file_name) &&
+                              typeof page === 'number' &&
+                              Number.isInteger(page) &&
+                              page > 0
+                              ? page
+                              : undefined,
+                            typeof result.metadata.text === 'string'
+                              ? result.metadata.text
+                              : extractTextFromContent(result),
+                          )
+                        }
+                      >
+                        {title}
+                      </button>
+                    ) : (
+                      <span className="truncate" title={title}>
+                        {title}
+                      </span>
+                    )}
+                    {showDistance && Number.isFinite(result.distance) && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {t('knowledge.distance')}: {result.distance.toFixed(4)}
+                      </span>
+                    )}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <DocumentMarkdown
+                    text={extractTextFromContent(result)}
+                    files={files}
+                    onSelect={onOpenSource}
+                  />
+                </CardContent>
+              </Card>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

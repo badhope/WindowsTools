@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: safe_fetch_url
+  label:
+    en_US: Safe fetch URL
+    zh_Hans: 安全抓取网页
+  description:
+    en_US: 'Fetch a public web page as plain text through an SSRF guard: http/https only, every resolved IP must be public, cloud metadata hosts blocked, each redirect re-checked, response size capped.'
+    zh_Hans: '通过 SSRF 护栏抓取公网网页并返回正文纯文本：只允许 http/https 公网地址，云元数据地址拉黑，重定向逐跳复查，响应体限长。'
+spec:
+  parameters:
+    type: object
+    properties:
+      url:
+        type: string
+        description: 'Public http/https URL to read, e.g. https://example.com/article. Private/LAN addresses and cloud metadata endpoints are rejected.'
+      max_chars:
+        type: integer
+        description: 'Optional upper bound of returned characters (200-6000); defaults to the plugin configuration.'
+    required:
+    - url
+    additionalProperties: false
+  llm_prompt: |
+    Read a public web page and get its main text. Use it when the user shares a link and asks what it says or asks you to look something up on a public site.
+    - Only http/https public URLs work. LAN addresses (127.0.0.1, 10.x, 192.168.x), cloud metadata endpoints (169.254.169.254...) and non-text files (images, videos, PDFs) are rejected with {"ok": false, "error": ...}; relay the reason plainly and never retry the same blocked URL.
+    - The result is {"ok": true, "url": ..., "final_url": ..., "title": ..., "text": ..., "truncated": bool, "redirects": n}. Answer based on "text"; if "truncated" is true, say the page was cut off and do not invent the rest.
+    - If "ok" is false, tell the user the page could not be read and why; do not fabricate its content.
+execution:
+  python:
+    path: fetch.py
+    attr: SafeFetchUrl

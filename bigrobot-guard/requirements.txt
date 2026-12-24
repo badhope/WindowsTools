@@ -1,0 +1,1 @@
+# 无额外第三方依赖：只用到 Python 标准库 + langbot_plugin（由 LangBot 运行时提供）

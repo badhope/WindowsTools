@@ -1,0 +1,25 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="78" y1="54" x2="436" y2="466" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#28B8FF"/>
+      <stop offset="0.5" stop-color="#0B72DD"/>
+      <stop offset="1" stop-color="#083C86"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(142 92) rotate(48) scale(330)">
+      <stop stop-color="#B9F3FF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#B9F3FF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="70" y="70" width="372" height="380" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#04285E" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+  <rect x="14" y="14" width="484" height="484" rx="103" stroke="white" stroke-opacity="0.16" stroke-width="4"/>
+  <g filter="url(#soft)" stroke="white" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="127" y="127" width="258" height="258" rx="64"/>
+    <path d="M196 232H316"/>
+    <path d="M268 176V312C268 326 261 334 247 334H236"/>
+    <path d="M270 238C258 270 232 298 198 316"/>
+  </g>
+</svg>

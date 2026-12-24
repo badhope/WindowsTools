@@ -1,0 +1,2 @@
+httpx>=0.27
+# 仅评测脚本（eval/）需要；插件本体不依赖 httpx，重写走宿主 invoke_llm

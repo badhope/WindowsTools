@@ -1,0 +1,129 @@
+apiVersion: v1
+kind: Plugin
+metadata:
+  author: badhope
+  name: bigrobot-emotes
+  repository: https://github.com/badhope/bigrobot
+  version: 0.0.1
+  description:
+    en_US: 'QQ faces, emoji and meme library ported from BigRobot: renders [表情:name] / emoji / markdown into native Face and Plain components, picks real memes from a saved library via [表情包:keyword], splits long replies into human-like bursts, and exposes a search tool to the model.'
+    zh_Hans: '从 BigRobot 移植的 QQ 表情与梗图库：把 [表情:名] / emoji / markdown 渲染成原生 QQ 表情组件，[表情包:关键词] 从收藏库挑真图发送，长回复拟人分段，并给模型提供梗图检索工具。'
+    zh_Hant: '從 BigRobot 移植的 QQ 表情與梗圖庫：把 [表情:名] / emoji / markdown 渲染成原生 QQ 表情元件，[表情包:關鍵詞] 從收藏庫挑真圖發送，長回覆擬人分段，並給模型提供梗圖檢索工具。'
+  label:
+    en_US: BigRobot Emotes
+    zh_Hans: 表情与梗图（BigRobot）
+    zh_Hant: 表情與梗圖（BigRobot）
+  icon: assets/icon.svg
+  compatibility:
+    langbot:
+      min: "4.12.0"
+spec:
+  permissions:
+    capabilities:
+      - storage.plugin
+    workspace_operations: []
+  config:
+    - name: render_enabled
+      type: boolean
+      label:
+        en_US: Enable reply rendering
+        zh_Hans: 开启回复渲染
+      description:
+        en_US: 'Convert [表情:name] / [name] / emoji into native QQ Face components, strip markdown, and resolve [表情包:keyword] against the emote library. When off, replies are left untouched.'
+        zh_Hans: '把 [表情:名]/[名]/emoji 转成原生 QQ 表情组件、剥掉 markdown、把 [表情包:关键词] 解析成收藏库真图；关闭后完全不动回复原文。'
+      default: true
+      required: true
+    - name: prompt_hint_enabled
+      type: boolean
+      label:
+        en_US: Hint emoji marker syntax in system prompt
+        zh_Hans: 在系统提示里告知表情标记语法
+      description:
+        en_US: 'Append a short hint (available marker syntax + how many sendable memes exist) to the Chat system message so the model actually uses [表情:name] / [表情包:keyword].'
+        zh_Hans: '在 Chat 管线的系统提示末尾追加一段简短说明（可用标记语法 + 库里有多少张可发送梗图），让模型真的会用 [表情:名]/[表情包:关键词]。'
+      default: true
+      required: false
+    - name: tool_enabled
+      type: boolean
+      label:
+        en_US: Enable the emote search tool
+        zh_Hans: 开启梗图检索工具
+      description:
+        en_US: 'Expose bigrobot_search_emote to the model so it can look up what memes exist before writing [表情包:keyword].'
+        zh_Hans: '把 bigrobot_search_emote 暴露给模型，让它在写 [表情包:关键词] 之前先查库里有什么。'
+      default: true
+      required: true
+    - name: split_enabled
+      type: boolean
+      label:
+        en_US: Enable human-like reply splitting
+        zh_Hans: 开启拟人分段
+      description:
+        en_US: 'Split a long reply into up to split_max_parts messages by sentence; the first part is delivered by LangBot, the rest are sent afterwards with a delay.'
+        zh_Hans: '把长回复按句子拆成最多 N 条连发：首条由 LangBot 正常发出，其余气泡按间隔补发。'
+      default: true
+      required: true
+    - name: split_max_chars
+      type: integer
+      label:
+        en_US: Max characters per part
+        zh_Hans: 每段最大字数
+      description:
+        en_US: 'Replies longer than this are split by sentence (20-500).'
+        zh_Hans: '超过这个字数就按句末标点拆分（20-500）。'
+      default: 90
+      required: false
+    - name: split_max_parts
+      type: integer
+      label:
+        en_US: Max parts per reply
+        zh_Hans: 最多拆成几条
+      description:
+        en_US: 'Upper bound of bubbles per reply; remaining text is merged into the last part so nothing is lost (1-5).'
+        zh_Hans: '一条回复最多拆成几条；超过的部分全部并入最后一条，绝不丢内容（1-5）。'
+      default: 3
+      required: false
+    - name: split_interval_s
+      type: float
+      label:
+        en_US: Delay between parts (seconds)
+        zh_Hans: 分段间隔（秒）
+      description:
+        en_US: 'Wait time before each extra bubble after the first (0-10).'
+        zh_Hans: '首条之外，每个后续气泡发送前等待的时间（0-10 秒）。'
+      default: 1.2
+      required: false
+    - name: emote_dir
+      type: string
+      label:
+        en_US: Emote asset directory
+        zh_Hans: 梗图素材目录
+      description:
+        en_US: 'Directory used to resolve relative local paths stored in the emote library. Files are read as base64 when sent (max 512 KB), so NapCat does not need access to this path.'
+        zh_Hans: '收藏库里相对路径的素材根目录。发送时读成 base64（≤512KB）内嵌发出，不需要 NapCat 能访问这个目录。'
+      default: ''
+      required: false
+    - name: max_emotes
+      type: integer
+      label:
+        en_US: Emote library capacity
+        zh_Hans: 梗图库容量
+      description:
+        en_US: 'Maximum saved entries; oldest are dropped first (1-300).'
+        zh_Hans: '收藏库最多保存多少条，超出时淘汰最旧的（1-300）。'
+      default: 120
+      required: false
+  components:
+    EventListener:
+      fromDirs:
+        - path: components/event_listener/
+    Tool:
+      fromDirs:
+        - path: components/tools/
+    Command:
+      fromDirs:
+        - path: components/commands/
+execution:
+  python:
+    path: main.py
+    attr: BigRobotEmotesPlugin

@@ -1,0 +1,339 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+:root {
+  /* 适用于 Firefox 的滚动条 */
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent; /* 滑块颜色 + 轨道颜色 */
+  scrollbar-width: thin; /* auto | thin | none */
+  --radius: 0.625rem;
+  --background:oklch(0.994 0.003 240);
+  --foreground:oklch(0.20 0.025 255);
+  --card:oklch(1 0 0);
+  --card-foreground:oklch(0.20 0.025 255);
+  --popover:oklch(1 0 0);
+  --popover-foreground:oklch(0.20 0.025 255);
+  --primary:oklch(0.55 0.19 250);
+  --primary-foreground:oklch(0.99 0.005 240);
+  --secondary:oklch(0.955 0.012 245);
+  --secondary-foreground:oklch(0.25 0.03 255);
+  --muted:oklch(0.955 0.012 245);
+  --muted-foreground:oklch(0.48 0.025 250);
+  --accent:oklch(0.945 0.02 240);
+  --accent-foreground:oklch(0.25 0.04 255);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border:oklch(0.90 0.012 245);
+  --input:oklch(0.90 0.012 245);
+  --ring:oklch(0.62 0.14 245);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar:oklch(0.974 0.011 242);
+  --sidebar-foreground:oklch(0.22 0.03 255);
+  --sidebar-primary:oklch(0.55 0.19 250);
+  --sidebar-primary-foreground:oklch(0.99 0.005 240);
+  --sidebar-accent:oklch(0.935 0.025 242);
+  --sidebar-accent-foreground:oklch(0.24 0.04 255);
+  --sidebar-border:oklch(0.89 0.015 242);
+  --sidebar-ring:oklch(0.62 0.14 245);
+
+  /* Workflow canvas: steps stand out from the surface below them. */
+  --workflow-canvas: var(--background);
+  --workflow-node: var(--card);
+  --workflow-node-border: var(--border);
+  --workflow-dot: var(--border);
+  --workflow-line-idle: 0.3;
+  --workflow-line-1: #2563eb;
+  --workflow-line-2: #ea580c;
+  --workflow-line-3: #9333ea;
+  --workflow-line-4: #0891b2;
+  --workflow-line-5: #db2777;
+  --workflow-line-6: #ca8a04;
+  --workflow-line-7: #dc2626;
+  --workflow-line-8: #4f46e5;
+}
+
+/* WebKit 内核浏览器定制 */
+::-webkit-scrollbar {
+  width: 6px; /* 垂直滚动条宽度 */
+  height: 6px; /* 水平滚动条高度 */
+}
+
+::-webkit-scrollbar-track {
+  background: transparent; /* 隐藏轨道背景 */
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2); /* 半透明黑色 */
+  border-radius: 3px;
+  transition: background 0.3s;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.35); /* 悬停加深 */
+}
+
+/* 暗黑模式下的滚动条 */
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2); /* 半透明白色 */
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35); /* 悬停加深 */
+}
+
+/* 兼容 Edge */
+@supports (-ms-ime-align: auto) {
+  body {
+    -ms-overflow-style: -ms-autohiding-scrollbar; /* 自动隐藏滚动条 */
+  }
+}
+
+/* Hide scrollbar while keeping scroll behaviour (horizontal tag/filter rows). */
+.scrollbar-hide {
+  -ms-overflow-style: none; /* IE / Edge */
+  scrollbar-width: none; /* Firefox */
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none; /* Chrome / Safari / WebKit */
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --animate-twinkle: twinkle 1.5s ease-in-out infinite;
+}
+
+.dark {
+  --background:oklch(0.155 0.016 255);
+  --foreground:oklch(0.97 0.005 240);
+  --card:oklch(0.185 0.019 255);
+  --card-foreground:oklch(0.97 0.005 240);
+  --popover:oklch(0.185 0.019 255);
+  --popover-foreground:oklch(0.97 0.005 240);
+  --primary:oklch(0.72 0.145 232);
+  --primary-foreground:oklch(0.13 0.02 255);
+  --secondary:oklch(0.24 0.02 255);
+  --secondary-foreground:oklch(0.97 0.005 240);
+  --muted:oklch(0.24 0.02 255);
+  --muted-foreground:oklch(0.70 0.02 245);
+  --accent:oklch(0.24 0.035 250);
+  --accent-foreground:oklch(0.97 0.005 240);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border:oklch(0.29 0.025 250);
+  --input:oklch(0.32 0.025 250);
+  --ring:oklch(0.55 0.10 245);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar:oklch(0.125 0.015 255);
+  --sidebar-foreground:oklch(0.97 0.005 240);
+  --sidebar-primary:oklch(0.72 0.145 232);
+  --sidebar-primary-foreground:oklch(0.13 0.02 255);
+  --sidebar-accent:oklch(0.21 0.025 250);
+  --sidebar-accent-foreground:oklch(0.97 0.005 240);
+  --sidebar-border:oklch(0.25 0.025 250);
+  --sidebar-ring:oklch(0.55 0.10 245);
+
+  /* Workflow canvas: steps stand out from the surface below them. */
+  --workflow-canvas: oklch(0.135 0.003 285.823);
+  --workflow-node: oklch(0.25 0.007 285.9);
+  --workflow-node-border: oklch(1 0 0 / 20%);
+  --workflow-dot: oklch(1 0 0 / 14%);
+  --workflow-line-idle: 0.45;
+  --workflow-line-1: #60a5fa;
+  --workflow-line-2: #fb923c;
+  --workflow-line-3: #c084fc;
+  --workflow-line-4: #22d3ee;
+  --workflow-line-5: #f472b6;
+  --workflow-line-6: #facc15;
+  --workflow-line-7: #f87171;
+  --workflow-line-8: #a5b4fc;
+}
+
+
+/* BigRobot brand surfaces */
+body {
+  font-family:
+    'Inter',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans SC',
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background-image: radial-gradient(
+    900px 420px at 88% -120px,
+    color-mix(in oklab, var(--primary) 9%, transparent),
+    transparent 70%
+  );
+  background-attachment: fixed;
+}
+
+[data-slot='sidebar-inner'] {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--primary) 7%, transparent),
+    transparent 220px
+  );
+  background-repeat: no-repeat;
+}
+
+.brand-auth-bg {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(
+      ellipse 60% 50% at 15% 0%,
+      color-mix(in oklab, var(--primary) 15%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 50% 45% at 90% 100%,
+      color-mix(in oklab, var(--primary) 10%, transparent),
+      transparent 70%
+    );
+}
+
+.brand-auth-card {
+  border-color: color-mix(in oklab, var(--primary) 16%, var(--border));
+  box-shadow: 0 24px 70px -28px color-mix(in oklab, var(--primary) 40%, transparent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    opacity: 0.6;
+    transform: scale(0.85) rotate(-8deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(4deg);
+  }
+  75% {
+    opacity: 0.7;
+    transform: scale(0.95) rotate(-4deg);
+  }
+}
+
+/* Show one tour at a time while the sidebar introduction is open. */
+body:has([data-tour-modal='true']) [data-tour-modal='false'] {
+  display: none;
+}
+
+/* Reserve native scrollbar space before content overflows. Extending the
+   utilities also covers responsive variants, nested panels and popup menus.
+   Horizontal-only scrollers and custom overlay scroll areas stay unchanged. */
+@utility overflow-auto {
+  scrollbar-gutter: stable;
+}
+
+@utility overflow-y-auto {
+  scrollbar-gutter: stable;
+}
+
+@utility overflow-scroll {
+  scrollbar-gutter: stable;
+}
+
+@utility overflow-y-scroll {
+  scrollbar-gutter: stable;
+}
+
+@layer base {
+  textarea {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Route-level loading states: stay invisible for a short moment so fast
+   loads never flash a spinner, then fade in. */
+@keyframes route-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.route-loading-delayed {
+  animation: route-loading-in 240ms ease-out 200ms both;
+}
+
+@keyframes route-loading-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+}
+
+.route-loading-breathe {
+  animation: route-loading-breathe 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-breathe {
+    animation: none;
+  }
+}

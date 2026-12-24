@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Command
+metadata:
+  name: persona
+  label:
+    en_US: Persona
+    zh_Hans: 角色人设
+  description:
+    en_US: List, inspect and switch character cards, run the rule critique on a piece
+      of text, and view quality gate stats.
+    zh_Hans: 查看与切换角色卡、体检一段回复文本、查看质量闸门统计与角色能力边界。
+spec: {}
+execution:
+  python:
+    path: persona.py
+    attr: Persona

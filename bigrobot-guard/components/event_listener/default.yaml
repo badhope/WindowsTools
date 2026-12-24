@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: default
+  label:
+    en_US: Default Event Listener
+    zh_Hans: 默认事件监听器
+description:
+  en_US: Loop guard, human-like pacing and prompt-injection guard.
+  zh_Hans: 循环护栏、拟人节流与注入护栏。
+spec: {}
+execution:
+  python:
+    path: default.py
+    attr: DefaultEventListener

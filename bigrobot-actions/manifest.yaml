@@ -1,0 +1,118 @@
+apiVersion: v1
+kind: Plugin
+metadata:
+  author: badhope
+  name: bigrobot-actions
+  repository: https://github.com/badhope/bigrobot
+  version: 0.0.1
+  description:
+    en_US: 'Risk-tiered platform actions ported from BigRobot: an action registry with parameter whitelists (L0 read-only / L1 reversible / L2 destructive), mandatory human approval for destructive actions, and a tamper-evident SHA-256 audit chain.'
+    zh_Hans: '从 BigRobot 移植的动作风控：动作注册表 + 参数白名单（L0 只读 / L1 可逆写 / L2 破坏性）、L2 强制人工审批、防篡改 SHA-256 审计哈希链。'
+    zh_Hant: '從 BigRobot 移植的動作風控：動作註冊表 + 參數白名單（L0 唯讀 / L1 可逆寫 / L2 破壞性）、L2 強制人工審批、防篡改 SHA-256 審計雜湊鏈。'
+  label:
+    en_US: BigRobot Actions
+    zh_Hans: 动作风控（BigRobot）
+    zh_Hant: 動作風控（BigRobot）
+  icon: assets/icon.svg
+  compatibility:
+    langbot:
+      min: "4.12.0"
+spec:
+  permissions:
+    capabilities:
+      - storage.plugin
+      - bot.platform_api
+      - bot.message.send
+    workspace_operations: []
+  config:
+    - name: tool_enabled
+      type: boolean
+      label:
+        en_US: Enable the LLM action tool
+        zh_Hans: 开启 LLM 动作工具
+      description:
+        en_US: 'Expose bigrobot_action so the model can call platform APIs under the risk policy. /actions commands keep working either way.'
+        zh_Hans: '把 bigrobot_action 暴露给模型，让它按风险策略调用平台 API；关闭后 /actions 命令仍可用。'
+      default: true
+      required: true
+    - name: deployment_tier
+      type: integer
+      label:
+        en_US: Agent deployment tier (0-3)
+        zh_Hans: Agent 部署档位（0-3）
+      description:
+        en_US: 'Maximum autonomy an agent trigger can get: 0 read-only only; 1 read-only + actions listed in t1_allowlist; 2 read-only + all L1; 3 full autonomy (still needs allow_tier3). L2 never auto-runs.'
+        zh_Hans: 'Agent 触发时最多可获得的自治档位：0 仅只读；1 只读 + t1 白名单动作；2 只读 + 全部 L1；3 完全自治（还需打开 allow_tier3）。L2 任何档位都不会自动执行。'
+      default: 1
+      required: true
+    - name: allow_tier3
+      type: boolean
+      label:
+        en_US: Allow tier 3 autonomy
+        zh_Hans: 解锁 T3 自治档位
+      description:
+        en_US: 'Tier 3 is downgraded to tier 1 unless this switch is explicitly on.'
+        zh_Hans: '只有显式打开这个双保险开关，deployment_tier=3 才会生效，否则按 T1 处理。'
+      default: false
+      required: false
+    - name: authorized_qq
+      type: string
+      label:
+        en_US: Authorized QQ IDs
+        zh_Hans: 被授权 QQ
+      description:
+        en_US: 'Comma-separated QQ numbers. When one of them triggers the bot, the agent may use the deployment tier; they may also request L2 actions (which still require approval).'
+        zh_Hans: '逗号或空格分隔的 QQ 号。这些账号触发机器人时 Agent 可按部署档位放行 L1，也可发起 L2（仍需审批）。'
+      default: ''
+      required: false
+    - name: t1_allowlist
+      type: string
+      label:
+        en_US: Tier-1 allowlist (L1 action names)
+        zh_Hans: T1 白名单（L1 动作名）
+      description:
+        en_US: 'Comma-separated L1 actions the agent may execute when the effective tier is 1. Default only lets the agent send plain messages; add e.g. delete_message, mute_member, unmute_member.'
+        zh_Hans: '有效档位为 T1 时允许 Agent 执行的 L1 动作（逗号分隔）。默认只放行 send_message；确需时可加 delete_message、mute_member、unmute_member 等。'
+      default: 'send_message'
+      required: false
+    - name: l2_enabled
+      type: boolean
+      label:
+        en_US: Enable L2 destructive actions (with approval)
+        zh_Hans: 启用 L2 破坏性动作（走审批）
+      description:
+        en_US: 'Master switch. When off, every L2 action (kick_member, leave_group, set_group_admin, set_group_special_title) is denied outright. When on, L2 creates an approval request that an admin must approve.'
+        zh_Hans: '总开关。关闭时所有 L2（踢人、退群、设管理员、专属头衔）一律拒绝；打开后 L2 只生成审批单，需管理员 /actions approve 才会执行。'
+      default: false
+      required: true
+    - name: approval_ttl_s
+      type: integer
+      label:
+        en_US: Approval time-to-live (seconds)
+        zh_Hans: 审批有效期（秒）
+      description:
+        en_US: 'How long a pending approval stays valid; expired approvals are discarded.'
+        zh_Hans: '审批单多久内有效；过期作废需重新发起。'
+      default: 300
+      required: false
+    - name: max_audit_entries
+      type: integer
+      label:
+        en_US: Audit chain capacity (entries)
+        zh_Hans: 审计链容量（条）
+      description:
+        en_US: 'Maximum audit entries kept in plugin storage. Oldest entries are dropped and their hash becomes the new anchor so verification still works.'
+        zh_Hans: '审计链在插件存储里最多保留多少条；超出后丢弃最旧的记录并以其哈希作为新的锚点，校验仍可连续。'
+      default: 2000
+      required: false
+  components:
+    Tool:
+      fromDirs:
+        - path: components/tools/
+    Command:
+      fromDirs:
+        - path: components/commands/
+execution:
+  python:
+    path: main.py
+    attr: BigRobotActionsPlugin

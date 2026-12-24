@@ -1,0 +1,2 @@
+# 插件本体无额外第三方依赖：只用 Python 标准库 + langbot_plugin（由 LangBot 运行时提供）
+# 评测脚本（eval/）另需 httpx，见 eval/requirements.txt

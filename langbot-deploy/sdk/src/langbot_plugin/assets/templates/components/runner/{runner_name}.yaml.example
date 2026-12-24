@@ -1,0 +1,28 @@
+apiVersion: langbot/v1
+kind: Runner
+metadata:
+  name: {{ runner_name }}
+  label:
+    en_US: {{ runner_label }}
+    zh_Hans: {{ runner_label }}
+  description:
+    en_US: {{ runner_description | yaml_string }}
+    zh_Hans: {{ runner_description | yaml_string }}
+spec:
+  usages: [agent]
+  capabilities: {}
+  permissions:
+    models: [invoke]
+  config:
+    - name: model
+      type: llm-model-selector
+      label:
+        en_US: Model
+        zh_Hans: 模型
+        ja_JP: モデル
+      required: true
+      default: ''
+execution:
+  python:
+    path: ./{{ runner_name }}.py
+    attr: {{ runner_attr }}

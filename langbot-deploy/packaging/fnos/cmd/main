@@ -1,0 +1,177 @@
+#!/bin/bash
+# cmd/main - LangBot lifecycle manager for fnOS
+PID_FILE="${TRIM_PKGVAR}/langbot.pid"
+APP_DIR="${TRIM_APPDEST}/langbot"
+LOG_FILE="${TRIM_PKGVAR}/langbot.log"
+
+export PATH="/var/apps/nodejs_v22/target/bin:/var/apps/python312/target/bin:$PATH"
+case $1 in
+  start)
+    if [ -f "${PID_FILE}" ]; then
+        PID=$(cat "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${PID}" ] && kill -0 "${PID}" 2>/dev/null; then
+            exit 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+
+    DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+    if [ -z "${DATA_DIR}" ]; then
+        DATA_DIR="${TRIM_PKGVAR}/data"
+    fi
+    export LANGBOT_DATA_ROOT="${DATA_DIR}"
+    mkdir -p "${DATA_DIR}" || {
+        echo "Data share not writable: ${DATA_DIR}" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+
+    # SDK transfer roots reject symlink components, including the data/ alias below.
+    DATA_ROOT=$(realpath -e -- "$DATA_DIR") || {
+        echo "Cannot resolve LangBot data directory" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+    }
+    export LANGBOT_PLUGIN_FILE_STORAGE_DIR="${DATA_ROOT}/temp/lbp"
+
+    # --- Writable HOME / tool caches / venv on the data share ---
+    # Must match cmd/install_callback: under run-as: package neither the system
+    # HOME nor TRIM_APPDEST are guaranteed writable, and the venv lives at
+    # ${DATA_DIR}/.venv instead of inside the app dir.
+    export HOME="${DATA_DIR}/.home"
+    export UV_CACHE_DIR="${DATA_DIR}/.cache/uv"
+    # Never download a managed CPython — distro Python only (see setup.sh)
+    export UV_PYTHON_DOWNLOADS=never
+    export UV_PROJECT_ENVIRONMENT="${DATA_DIR}/.venv"
+    mkdir -p "${HOME}" "${UV_CACHE_DIR}" || {
+        echo "Data share not writable: ${DATA_DIR}" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+
+    # --- CPU architecture (must be resolved before locating bundled binaries) ---
+    ARCH=$(uname -m)
+    case "${ARCH}" in
+        x86_64) export LANGBOT_DEPLOY_SOURCE=fnos_x86_64 ;;
+        aarch64) export LANGBOT_DEPLOY_SOURCE=fnos_arm64 ;;
+        *)
+            echo "Unsupported CPU architecture: ${ARCH}" > "${TRIM_TEMP_LOGFILE}"
+            exit 1
+            ;;
+    esac
+
+    # Core's existing heartbeat omits an empty version and honors disable_telemetry.
+    export LANGBOT_DEPLOY_TOOL_VERSION="${TRIM_APPVER:-}"
+
+    # --- Locate Python: official python312 App Store app (same borrow pattern as Node.js) ---
+    PYTHON_BIN="/var/apps/python312/target/bin/python3"
+    [ -x "${PYTHON_BIN}" ] || {
+        echo "Python interpreter missing or not executable: ${PYTHON_BIN} (install the python312 app)" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+
+    # --- Locate uv: bundled binary at its single canonical path in the app dir ---
+    UV_BIN="${TRIM_APPDEST}/bin/uv-${ARCH}"
+    [ -x "${UV_BIN}" ] || {
+        echo "Bundled uv binary missing or not executable: ${UV_BIN}" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+
+    if [ ! -d "${APP_DIR}" ]; then
+        echo "LangBot app directory missing: ${APP_DIR}" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    fi
+
+    cd "${APP_DIR}" || {
+        echo "Cannot enter app directory: ${APP_DIR}" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+
+    if [ ! -d "${DATA_DIR}/.venv" ]; then
+        echo "Python virtual environment not found. Please reinstall LangBot." > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    fi
+
+    # Some extensions still open data/ relative to the source directory.
+    # Never merge or remove an existing directory during service startup.
+    if [ -e data ] || [ -L data ]; then
+        if ! [ data -ef "$DATA_DIR" ]; then
+            echo "Existing data path differs from $DATA_DIR. Back up and migrate it before startup." > "$TRIM_TEMP_LOGFILE"
+            exit 1
+        fi
+    else
+        ln -s "$DATA_DIR" data || {
+            echo "Cannot link persistent data directory" > "$TRIM_TEMP_LOGFILE"
+            exit 1
+        }
+    fi
+
+    # Native deployment: no --standalone-runtime flag, LangBot spawns the
+    # plugin runtime as a stdio subprocess (same as official `uv run main.py`).
+    # (--standalone-runtime would require an external runtime at
+    #  ws://langbot_plugin_runtime:5400, which only exists in Docker Compose.)
+    # --standalone-box omitted: Box sandbox defaults off, users enable via Web UI
+    #
+    # Privilege model: the whole app runs as the generated package user
+    # (run-as: package, see config/privilege) — no root anywhere. HOME /
+    # UV_CACHE_DIR / UV_PROJECT_ENVIRONMENT are exported at the top and point
+    # at the persistent share so tool caches (uv, npm/npx) and the relocated
+    # venv stay writable regardless of the generated user's system home.
+    #
+    # Process-group lifecycle: setsid makes the main process a session/group
+    # leader, so PID == PGID. "stop" kills the whole group — stdio children
+    # (plugin runtime, Box) die with the parent and can never survive as
+    # orphans holding their ws ports after a crash, stop or upgrade.
+    command -v setsid >/dev/null 2>&1 || {
+        echo "setsid not found (util-linux required for process-group lifecycle)" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+    setsid nohup "${UV_BIN}" run --no-sync main.py \
+        > "${LOG_FILE}" 2>&1 &
+    echo $! > "${PID_FILE}"
+
+    sleep 3
+    if [ -f "${PID_FILE}" ]; then
+        PID=$(cat "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${PID}" ] && kill -0 "${PID}" 2>/dev/null; then
+            exit 0
+        fi
+    fi
+    echo "LangBot failed to start. Check ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE}"
+    exit 1
+    ;;
+
+  stop)
+    if [ -f "${PID_FILE}" ]; then
+        PID=$(cat "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${PID}" ]; then
+            # Started with setsid, so PID == PGID: kill the whole group so
+            # stdio children (plugin runtime, Box) die with the parent. The
+            # plain-PID kill covers instances started before the setsid
+            # change (group kill is a no-op for them).
+            kill -TERM -- "-${PID}" 2>/dev/null
+            kill -TERM "${PID}" 2>/dev/null
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+                kill -0 "${PID}" 2>/dev/null || break
+                sleep 1
+            done
+            kill -KILL -- "-${PID}" 2>/dev/null
+            kill -KILL "${PID}" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    exit 0
+    ;;
+
+  status)
+    if [ -f "${PID_FILE}" ]; then
+        PID=$(cat "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${PID}" ] && kill -0 "${PID}" 2>/dev/null; then
+            exit 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    exit 3
+    ;;
+
+  *)
+    exit 1
+    ;;
+esac

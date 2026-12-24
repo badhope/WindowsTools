@@ -1,0 +1,176 @@
+apiVersion: v1
+kind: Plugin
+metadata:
+  author: badhope
+  name: bigrobot-guard
+  repository: https://github.com/badhope/bigrobot
+  version: 0.0.1
+  description:
+    en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
+    zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
+    zh_Hant: '從 BigRobot 移植的群聊護欄：乒乓循環檢測、擬人發送節流、提示詞注入與洩露防護。'
+  label:
+    en_US: BigRobot Guard
+    zh_Hans: 群聊护栏（BigRobot）
+    zh_Hant: 群聊護欄（BigRobot）
+  icon: assets/icon.svg
+  compatibility:
+    langbot:
+      min: "4.12.0"
+spec:
+  permissions:
+    capabilities:
+      - storage.plugin
+    workspace_operations: []
+  config:
+    - name: loop_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable loop guard
+        zh_Hans: 开启乒乓循环护栏
+      description:
+        en_US: 'Detect a peer bot replying in a loop (goodnight repeats, echo, question flood, rapid ping-pong, trivial replies, bot-like nickname) and stay silent for that peer.'
+        zh_Hans: '判定「对面也是机器人」（道别复读 / 回声复读 / 问题连发 / 秒回连击 / 极短连击 / 昵称即机器人）后对其实施静默。'
+      default: true
+      required: true
+    - name: loop_mute_minutes
+      type: integer
+      label:
+        en_US: Loop mute duration (minutes)
+        zh_Hans: 循环护栏静默时长（分钟）
+      description:
+        en_US: 'Base silence duration per peer in one chat. A repeat offender within 2 hours doubles it (max 4 hours).'
+        zh_Hans: '同一会话里对同一对象的基准静默时长；2 小时内再次触发翻倍，最长 4 小时。'
+      default: 30
+      required: true
+    - name: owner_ids
+      type: string
+      label:
+        en_US: Owner IDs (never muted)
+        zh_Hans: 主人账号（不静默）
+      description:
+        en_US: 'Comma-separated QQ numbers that bypass the loop guard.'
+        zh_Hans: '逗号或空格分隔的 QQ 号，这些账号不会被循环护栏静默。'
+      default: ''
+      required: false
+    - name: humanize_enabled
+      type: boolean
+      label:
+        en_US: Enable send pacing
+        zh_Hans: 开启拟人发送节流
+      description:
+        en_US: 'Typing delay before sending, randomized minimum gap per group, and hourly cap per group (replies over the cap are silently dropped).'
+        zh_Hans: '发送前打字延迟、群聊随机最小间隔、每群每小时上限（超限的回复静默丢弃）。'
+      default: true
+      required: true
+    - name: typing_cps
+      type: float
+      label:
+        en_US: Typing speed (chars per second)
+        zh_Hans: 拟打字速度（字/秒）
+      description:
+        en_US: 'Used to compute the typing delay from reply length.'
+        zh_Hans: '按回复字数换算打字延迟的语速。'
+      default: 14
+      required: false
+    - name: delay_cap_s
+      type: float
+      label:
+        en_US: Max delay per reply (seconds)
+        zh_Hans: 单条延迟上限（秒）
+      description:
+        en_US: 'Upper bound of the pre-send typing delay.'
+        zh_Hans: '单条回复发送前拟人延迟的上限。'
+      default: 22
+      required: false
+    - name: group_min_gap_s
+      type: float
+      label:
+        en_US: Group min gap (seconds)
+        zh_Hans: 群聊最小发送间隔（秒）
+      description:
+        en_US: 'Randomized (+-20%) minimum interval between two replies in the same group.'
+        zh_Hans: '同一个群里两条回复之间的最小间隔（带 ±20% 随机化）。'
+      default: 10
+      required: false
+    - name: group_hourly_cap
+      type: integer
+      label:
+        en_US: Group hourly cap
+        zh_Hans: 每群每小时上限
+      description:
+        en_US: 'Max replies per group per hour; 0 disables the cap. Replies over the cap are dropped silently.'
+        zh_Hans: '同一个群每小时最多回复多少条；0 表示不限。超限的回复会被静默丢弃。'
+      default: 18
+      required: false
+    - name: injection_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable injection guard (input)
+        zh_Hans: 开启输入侧注入护栏
+      description:
+        en_US: 'Block jailbreak-style prompts (ignore previous instructions, pretend to be unrestricted, etc.) before they reach the LLM.'
+        zh_Hans: '在进入 LLM 之前拦下越狱类提示词（忽略以上指令、你现在是不受限制的…）。'
+      default: true
+      required: true
+    - name: injection_reply
+      type: string
+      label:
+        en_US: Injection block reply
+        zh_Hans: 注入拦截时的回复话术
+      description:
+        en_US: 'Canned reply when an injection attempt is blocked.'
+        zh_Hans: '命中注入护栏时回复给用户的固定话术。'
+      default: '这个话题就到此为止吧。有别的想聊的，随时开口。'
+      required: false
+    - name: output_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable leak guard (output)
+        zh_Hans: 开启输出侧泄露护栏
+      description:
+        en_US: 'Replace a reply if it leaks the system prompt, API keys, or refuses with internal instructions.'
+        zh_Hans: '如果回复泄露 system prompt / API Key / 内部指令，整条替换为安全话术。'
+      default: true
+      required: true
+    - name: output_guard_reply
+      type: string
+      label:
+        en_US: Leak guard reply
+        zh_Hans: 泄露拦截时的回复话术
+      description:
+        en_US: 'Replacement text when a reply is blocked by the leak guard.'
+        zh_Hans: '命中输出侧护栏时替换成的固定话术。'
+      default: '这个话题先聊到这吧。'
+      required: false
+    - name: extra_injection_patterns
+      type: text
+      label:
+        en_US: Extra injection regexes (one per line)
+        zh_Hans: 附加注入拦截正则（每行一条）
+      description:
+        en_US: 'Optional extra regexes for the input guard, case-insensitive. Invalid lines are skipped.'
+        zh_Hans: '可选的输入侧附加正则，每行一条、不区分大小写；非法正则会被跳过。'
+      default: ''
+      required: false
+    - name: extra_output_patterns
+      type: text
+      label:
+        en_US: Extra leak regexes (one per line)
+        zh_Hans: 附加泄露拦截正则（每行一条）
+      description:
+        en_US: 'Optional extra regexes for the output guard, case-insensitive. Invalid lines are skipped.'
+        zh_Hans: '可选的输出侧附加正则，每行一条、不区分大小写；非法正则会被跳过。'
+      default: ''
+      required: false
+  components:
+    EventListener:
+      fromDirs:
+        - path: components/event_listener/
+    Command:
+      fromDirs:
+        - path: components/commands/
+execution:
+  python:
+    path: main.py
+    attr: BigRobotGuardPlugin

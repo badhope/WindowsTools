@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: Plugin
+metadata:
+  author: badhope
+  name: bigrobot-webguard
+  repository: https://github.com/badhope/bigrobot
+  version: 0.0.1
+  description:
+    en_US: 'SSRF-hardened web fetching ported from BigRobot: http/https only, every resolved IP must be public, cloud metadata hosts blocked, each redirect re-checked, streaming response size cap, main-text extraction for LLM use.'
+    zh_Hans: '从 BigRobot 移植的 SSRF 安全网页抓取：只允许公网 http/https、逐个 IP 校验、云元数据地址拉黑、重定向逐跳复查、流式响应体限长、正文提取后交给模型。'
+    zh_Hant: '從 BigRobot 移植的 SSRF 安全網頁抓取：只允許公網 http/https、逐個 IP 校驗、雲端元數據地址拉黑、重定向逐跳複查、串流響應體限長、正文提取後交給模型。'
+  label:
+    en_US: BigRobot WebGuard
+    zh_Hans: 网页安全抓取（BigRobot）
+    zh_Hant: 網頁安全抓取（BigRobot）
+  icon: assets/icon.svg
+  compatibility:
+    langbot:
+      min: "4.12.0"
+spec:
+  permissions:
+    capabilities: []
+    workspace_operations: []
+  config:
+    - name: tool_enabled
+      type: boolean
+      label:
+        en_US: Enable the safe fetch tool
+        zh_Hans: 开启网页抓取工具
+      description:
+        en_US: 'Expose safe_fetch_url to the model. When off, both the tool and /webguard fetch refuse to fetch.'
+        zh_Hans: '把 safe_fetch_url 暴露给模型；关闭后工具与 /webguard fetch 都会拒绝抓取。'
+      default: true
+      required: true
+    - name: max_chars
+      type: integer
+      label:
+        en_US: Max characters returned
+        zh_Hans: 单次最多返回字数
+      description:
+        en_US: 'Upper bound of extracted text per fetch (200-6000). Keeps the model context small.'
+        zh_Hans: '每次抓取返回给模型的正文上限（200-6000 字），避免长文撑爆上下文。'
+      default: 2000
+      required: false
+    - name: max_bytes
+      type: integer
+      label:
+        en_US: Max response bytes
+        zh_Hans: 响应体字节上限
+      description:
+        en_US: 'Hard cap for downloaded body bytes (10000-5000000); reading stops once exceeded and the result is marked truncated.'
+        zh_Hans: '下载响应体的硬上限（10000-5000000 字节）；超过即停止读取并标记 truncated，防超大文件拖死。'
+      default: 2000000
+      required: false
+    - name: max_redirects
+      type: integer
+      label:
+        en_US: Max redirect hops
+        zh_Hans: 最大重定向跳数
+      description:
+        en_US: 'Each redirect hop is re-validated against the SSRF guard; hops above this limit abort the fetch (0-5).'
+        zh_Hans: '每一跳重定向都会重新做 SSRF 校验；超过该跳数直接中止（0-5）。'
+      default: 3
+      required: false
+    - name: timeout_s
+      type: float
+      label:
+        en_US: Request timeout (seconds)
+        zh_Hans: 请求超时（秒）
+      description:
+        en_US: 'Timeout for connecting and reading (3-30 seconds).'
+        zh_Hans: '连接与读取的超时时间（3-30 秒）。'
+      default: 15
+      required: false
+  components:
+    Tool:
+      fromDirs:
+        - path: components/tools/
+    Command:
+      fromDirs:
+        - path: components/commands/
+execution:
+  python:
+    path: main.py
+    attr: BigRobotWebguardPlugin

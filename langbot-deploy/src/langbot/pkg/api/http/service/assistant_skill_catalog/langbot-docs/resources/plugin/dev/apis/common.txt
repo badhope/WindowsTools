@@ -1,0 +1,795 @@
+# LangBot API
+
+Use `self.plugin` for models, tools, knowledge bases, and storage. For the current event, replies, and conversation state, see Context APIs.
+See LLM request configuration for retries, timeouts, numeric reasoning budgets, prompt caching, headers and stream cancellation.
+Most methods on this page need a capability that your plugin declares in `manifest.yaml` and a Workspace member grants after installation, for example `models.invoke` for `invoke_llm` or `bot.message.send` for `send_message`. Calls without the grant fail with `permission_denied`. See Plugin permissions for which capability each method needs. To manage Agents, Chats, bots and other Workspace resources, use the Workspace API. Storage, config files, model calls, the vector store, parsers, tools and the sandbox are plugin-only APIs and stay supported long term; the few methods that mirror Workspace operations keep working too. See Plugin permissions for which is which.
+
+## LangBot API
+These APIs can be called in any plugin component. Access methods:
+- In the plugin root directory `main.py`: Internal methods of the `self` object, these APIs are all provided by the plugin class parent class `BasePlugin`.
+- In regular plugin component classes: Internal methods of the `self.plugin` object.
+
+### Get Plugin Configuration
+Plugin configuration format can be written in `manifest.yaml`, and users need to fill it out according to the plugin configuration format in LangBot's plugin management. Plugin code can then call this API to get plugin configuration information.
+```python
+def get_config(self) -> dict[str, typing.Any]:
+    """Get the config of the plugin."""
+
+# Usage example
+config = self.plugin.get_config()
+```
+`get_config()` returns the current installation's config. Regular plugins (dedicated mode, the default for uncertified plugins) can read it in `initialize()` and in background tasks they start; when a user saves the config the plugin restarts and `initialize()` runs again. Certified plugins run shared: their `initialize()` is process-level and has no "current installation", so read config inside handlers only. Requires a Plugin Runtime on `langbot-plugin` 0.7.30 or later; on earlier versions a dedicated plugin reads an empty config in `initialize()`.
+Components can read the same config with `self.get_plugin_config()`, which is equivalent to `self.plugin.get_config()`. A Runner can also read `ctx.config`, which is the config of the current Agent or processor, not the plugin-level config.
+
+### Get the current installation binding
+```python
+def get_installation_binding(self) -> InstallationBinding | None:
+    """Return the active installation binding, if any."""
+
+# Usage example (in the plugin class or a component)
+binding = self.get_installation_binding()
+if binding is not None:
+    cache_key = binding.installation_uuid
+```
+Returns the plugin installation the current call belongs to, with `installation_uuid`, `workspace_uuid`, `instance_uuid`, `runtime_revision` and `artifact_digest`. Outside any call (for example in a certified plugin's `initialize()`) it returns `None`.
+Use it to partition in-process caches in shared plugins: key them by `installation_uuid` and release the same key in `on_installation_revoked(binding)`. Do not use it for authorization, and do not keep it on `self` across calls.
+
+### Get LangBot Version
+Get the LangBot version number, returned as a string in format `v<major>.<minor>.<patch>`.
+```python
+async def get_langbot_version(self) -> str:
+    """Get the langbot version"""
+
+# Usage example
+langbot_version = await self.plugin.get_langbot_version()
+```
+
+### Get Configured Bot List
+Returns information about every bot in the Workspace. Each item is a dict with fields such as `uuid`, `name`, `adapter` and `enable` (adapter secrets are excluded); use `bot["uuid"]` when you need the UUID.
+```python
+async def get_bots(self) -> list[dict[str, typing.Any]]:
+    """Get all bots"""
+
+# Usage example
+bots = await self.plugin.get_bots()
+bot_uuids = [bot["uuid"] for bot in bots]
+enabled = [bot["uuid"] for bot in bots if bot.get("enable")]
+```
+Earlier docs said this returns a list of UUID strings. That was wrong: it has always returned dicts. Do not pass list items straight to `get_bot_info` or `send_message`; take `["uuid"]` first.
+
+### Get Bot Information
+Get bot information.
+```python
+async def get_bot_info(self, bot_uuid: str) -> dict[str, Any]:
+    """Get a bot info"""
+
+# Usage example
+bot_info = await self.plugin.get_bot_info("de639861-be05-4018-859b-c2e2d3e0d603")
+
+# Return example
+{
+    "uuid": "de639861-be05-4018-859b-c2e2d3e0d603",
+    "name": "aiocqhttp",
+    "description": "Migrated from LangBot v3",
+    "adapter": "aiocqhttp",
+    "enable": true,
+    "use_pipeline_name": "ChatPipeline",
+    "use_pipeline_uuid": "c30a1dca-e91c-452b-83ec-84d635a30028",
+    "created_at": "2025-05-10T13:53:08",
+    "updated_at": "2025-08-12T11:27:30",
+    "adapter_runtime_values": {  # Present if the bot is currently running
+        "bot_account_id": 960164003  # Bot account ID
+    }
+}
+```
+
+### Send Proactive Message
+Send proactive messages through bot UUID and target session ID.
+For message chain construction methods, please refer to Message Platform Entities.
+```python
+async def send_message(
+    self,
+    bot_uuid: str,
+    target_type: str,
+    target_id: str,
+    message_chain: platform_message.MessageChain,
+    *,
+    timeout: float | None = None,
+) -> None:
+    """Send a message to a session"""
+
+# Usage example
+await self.plugin.send_message(
+    bot_uuid="de639861-be05-4018-859b-c2e2d3e0d603",
+    target_type="person",
+    target_id="1010553892",
+    message_chain=platform_message.MessageChain([platform_message.Plain(text="Hello, world!")]),
+)
+
+# Allow more time for media messages such as images
+await self.plugin.send_message(
+    bot_uuid="de639861-be05-4018-859b-c2e2d3e0d603",
+    target_type="person",
+    target_id="1010553892",
+    message_chain=platform_message.MessageChain([platform_message.Image(url="https://example.com/a.png")]),
+    timeout=180,
+)
+```
+`timeout` is how many seconds the plugin waits for LangBot to finish sending. It defaults to 60 seconds, must be passed as a keyword argument, and must be a positive number; otherwise `ValueError` is raised. Images, files and voice messages are uploaded to the platform before they are sent and can take longer, so raise it when needed. A timeout only means the plugin stops waiting: it does not cancel a send already in progress in LangBot, so do not resend right away after a timeout, or the message may be delivered twice.
+Requires a `langbot-plugin` release after 0.7.22: plugins need that SDK version to pass `timeout`, and the Plugin Runtime needs it to apply the 60-second default and the plugin's timeout. Version 0.7.22 and earlier wait a fixed 15 seconds.
+
+### Background Tasks and Scheduled Pushes
+To poll an external source on a timer and push to a group (for example a ticket or feedback queue), start a background task in `initialize()`:
+```python
+import asyncio
+import logging
+from langbot_plugin.api.definition.plugin import BasePlugin
+from langbot_plugin.api.entities.builtin.platform import message as platform_message
+logger = logging.getLogger(__name__)
+class FeedPlugin(BasePlugin):
+    async def initialize(self):
+        # Keep a reference so the task is not garbage-collected
+        self._poll_task = asyncio.create_task(self._poll_loop())
+    async def _poll_loop(self):
+        while True:
+            config = self.get_config()  # re-read every round
+            try:
+                for text in await fetch_new_items(config):  # your own fetch logic
+                    await self.send_message(
+                        bot_uuid=config["bot"],  # a bot-selector config item
+                        target_type="group",
+                        target_id=config["group_id"],
+                        message_chain=platform_message.MessageChain(
+                            [platform_message.Plain(text=text)]
+                        ),
+                    )
+            except Exception:
+                # Log and keep going; one failure must not end the loop
+                logger.exception("poll failed")
+            await asyncio.sleep(int(config.get("interval_seconds", 300)))
+```
+Notes:
+- Regular (dedicated) plugins only. Certified plugins run shared and cannot call LangBot APIs once a handler returns, so do not start background tasks there.
+- The task ends with the plugin process when the plugin is disabled, uninstalled, upgraded or reconfigured, and starts again on the next `initialize()`. No cleanup is needed.
+- Wrap every round in `try/except`; otherwise one network error ends the loop for good.
+- `target_id` is the platform's own session ID (a QQ group number, a QQ Official bot group openid, ...). A command that replies with `context.session.launcher_id` in the target group lets users copy it.
+- Proactive messages follow the messaging platform's rules, and some platforms (for example QQ Official bots) restrict them. Send one test message to the target session before going live.
+- Requires a Plugin Runtime on `langbot-plugin` 0.7.30 or later; on earlier versions LangBot API calls from a dedicated plugin's background task fail with `Plugin invocation has ended`.
+For jobs that run at fixed times, prefer plugin scheduled tasks below: LangBot keeps the timer, schedules survive plugin restarts, and certified plugins can use them too.
+
+### Plugin scheduled tasks
+A plugin can register an async method as a scheduled-task handler and create its own schedules through `self.plugin.schedules`. When a schedule is due, LangBot calls the handler, which can use the `self.plugin` APIs like any other handler.
+```python
+from langbot_plugin.api.definition.plugin import BasePlugin
+from langbot_plugin.api.entities.schedule import ScheduledTaskContext
+class DigestPlugin(BasePlugin):
+    async def initialize(self):
+        # upsert is idempotent per key: it updates an existing schedule instead of adding another
+        result = await self.schedules.upsert(
+            "daily-digest",
+            schedule_type="cron",
+            cron_expression="0 9 * * *",  # every day at 09:00 (Workspace time zone)
+            payload={"group_id": "123456"},
+        )
+        if not result["ok"]:
+            print(result["error"]["message"])
+    @BasePlugin.schedule_handler("daily-digest")
+    async def send_digest(self, context: ScheduledTaskContext):
+        group_id = context.payload["group_id"]
+        ...  # fetch data, call send_message, ...
+        return {"sent": True}  # the return value becomes the run summary
+```
+**Permissions**: these are Workspace operations. Declare them under `spec.permissions.workspace_operations` in `manifest.yaml`, either one by one (`schedule.self.upsert`, `schedule.self.get`, ...) or all at once with `schedule.self.*`. The granting member needs `resource.manage` (`resource.view` for the read-only `list`, `get` and `preview`). `schedule.*` cannot be used because it includes member-only operations.
+**Handlers**: decorate an `async` method of the plugin class (a `BasePlugin` subclass) with `@BasePlugin.schedule_handler(key)`. The key must be non-empty and unique within the plugin. The handler receives a `ScheduledTaskContext`:
+| Attribute | Description |
+| --- | --- |
+| `task_uuid` | Schedule UUID |
+| `run_uuid` | UUID of this run |
+| `occurrence_key` | Unique ID of this occurrence; use it for deduplication |
+| `handler_key` | Key of the handler being called |
+| `payload` | The `payload` given when the schedule was created |
+| `trigger_source` | `schedule` (due), `manual` (triggered by hand) or `retry` |
+| `scheduled_for` | Planned fire time |
+| `attempt` | Attempt number, starting at 1 |
+The handler's return value is converted to a string and shown as the run summary in the schedule's run history. Raising or timing out fails the run; retries under `retry_policy` increase `attempt`. Retries and manual triggers can run the same occurrence more than once, so deduplicate side effects with `occurrence_key`.
+**Management methods**: `self.plugin.schedules` only manages the current installation's own schedules and cannot see schedules of other plugins or members. Every method returns the Workspace API `{"ok": ..., "result": ...}` envelope and does not raise on business errors.
+| Method | Operation ID | Description |
+| --- | --- | --- |
+| `upsert(key, **schedule_data)` | `schedule.self.upsert` | Create or update the schedule for `key`; returns the schedule record |
+| `schedule_once(key, **schedule_data)` | `schedule.self.schedule_once` | Same as `upsert`, but always a one-off schedule; requires `run_at` |
+| `list(status=None)` | `schedule.self.list` | List this installation's schedules, optionally by status |
+| `get(key)` | `schedule.self.get` | Read one schedule; `result` is `None` if it does not exist |
+| `pause(key)` / `resume(key, run_at=None)` | `schedule.self.pause` / `schedule.self.resume` | Pause or resume a schedule |
+| `trigger(key)` | `schedule.self.trigger` | Run once now, with `trigger_source` `manual` |
+| `delete(key)` | `schedule.self.delete` | Delete a schedule; returns whether it was deleted |
+| `preview(**schedule_data)` | `schedule.self.preview` | Preview the next fire times without creating a schedule |
+`key` is at most 128 characters. `schedule_data` accepts:
+| Field | Description |
+| --- | --- |
+| `schedule_type` | Required: `cron`, `interval` or `once` |
+| `cron_expression` | Required for `cron`. A five-field cron expression such as `0 9 * * SUN-TUE` runs at 09:00 on Sunday, Monday and Tuesday. |
+| `interval_seconds` | Required for `interval`; at least 60 |
+| `run_at` | Required for `once`; an ISO 8601 time in the future |
+| `timezone` | IANA time zone such as `Asia/Shanghai`; defaults to the Workspace time zone on creation |
+| `handler_key` | Handler to call; defaults to `key` |
+| `payload` | Dict passed to the handler; empty by default |
+| `name`, `description` | Name and description shown on the schedules page; `name` defaults to `key` |
+| `enabled` | Whether the schedule is enabled |
+| `timeout_seconds` | Timeout per run, 10–3600 seconds, default 300 |
+| `retry_policy` | For example `{"max_attempts": 2}`; `max_attempts` is 0–3, default 0 (no retry) |
+| `misfire_policy` | What to do with a fire time missed while LangBot was down: `skip` (default) or `fire_once` (run once to catch up) |
+| `jitter_seconds` | Upper bound in seconds for a stable delay per cron task. The delay shifts each run without changing the cadence. |
+| `remaining_runs` | Runs left before the schedule ends; omit for no limit |
+Notes:
+- Plugin schedules appear on the Workspace schedules page, where members can pause, edit or trigger them. Once a member changes the timing, later `upsert` calls from the plugin keep the member's timing and update the other fields as usual.
+- Call these methods only from the plugin's own calls: command, event, tool and other handlers, scheduled-task handlers, and a dedicated plugin's `initialize()`. A certified plugin's `initialize()` has no current installation, so call them from a handler instead. They cannot be called inside a Runner's `run(ctx)`.
+- Runs due while the plugin is disabled are skipped; after uninstalling, runs fail. If an upgraded plugin no longer has the handler, the schedule moves to `needs_rebind` and the Workspace is notified; restore the handler or delete the schedule.
+- Scheduled-task handlers are plugin-level methods. `self.plugin.workspace.call("schedule.self.upsert", key=..., schedule_data={...})` is equivalent to `self.plugin.schedules.upsert(...)`; these operations are not among the generated typed methods `self.plugin.workspace.schedule.*`.
+- Requires LangBot 4.12.0 or later and `langbot-plugin` 0.7.29 or later.
+
+### Get Configured LLM Model List
+Returns a list of UUIDs for all configured LLM models.
+```python
+async def get_llm_models(self) -> list[str]:
+    """Get all LLM models"""
+
+# Usage example
+llm_models = await self.plugin.get_llm_models()
+```
+
+### Invoke LLM Model
+Invoke an LLM model, returns an LLM message. Non-streaming.
+```python
+async def invoke_llm(
+    self,
+    llm_model_uuid: str,
+    messages: list[provider_message.Message],
+    funcs: list[resource_tool.LLMTool] = [],
+    extra_args: dict[str, Any] = {},
+    timeout: float | None = None,
+    *,
+    reasoning_level: ReasoningLevel | None = None,
+) -> provider_message.Message:
+    """Invoke an LLM model"""
+
+# Usage example
+llm_message = await self.plugin.invoke_llm(
+    llm_model_uuid="llm_model_uuid",
+    messages=[provider_message.Message(role="user", content="Hello, world!")],
+    funcs=[],
+    extra_args={},
+)
+```
+
+### Reasoning level
+All model invocation methods above accept the optional keyword-only `reasoning_level` parameter:
+```python
+response = await self.plugin.invoke_llm(
+    llm_model_uuid=model_uuid,
+    messages=[provider_message.Message(role="user", content="Analyze this problem")],
+    reasoning_level="medium",
+)
+```
+Values are `provider_default`, `disabled`, `enabled`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Available levels depend on the model. LangBot validates support and translates the level into provider parameters; unsupported levels raise an error.
+- Omitted or `None`: preserves existing model configuration and `extra_args` behavior.
+- `provider_default`: adds no explicit reasoning level.
+- Other levels: apply to this call only. Do not also supply provider-specific reasoning parameters through `extra_args`.
+Runners read their own configuration and explicitly pass the appropriate level for each call, including fallback models and tool follow-ups. LangBot does not extract reasoning levels from Runner configuration. Existing plugins require no changes; when an explicit option is used with an unsupported Host, the SDK requests an upgrade before invoking the model.
+
+### Model streaming and usage
+| Method | Returns |
+| --- | --- |
+| `invoke_llm_with_usage(llm_model_uuid, messages, funcs=[], extra_args={}, timeout=None, *, reasoning_level=None)` | `LLMInvokeResult` |
+| `invoke_llm_stream(llm_model_uuid, messages, funcs=[], extra_args={}, *, reasoning_level=None)` | Async iterator of `MessageChunk` |
+| `invoke_llm_stream_events(llm_model_uuid, messages, funcs=[], extra_args={}, *, reasoning_level=None)` | Async iterator of `LLMStreamEvent` |
+Parameters match `invoke_llm`. `timeout` is in seconds; non-streaming calls default to 120 seconds. Use `invoke_llm_with_usage` when token usage is needed:
+```python
+from langbot_plugin.api.entities.builtin.provider.message import Message
+result = await self.plugin.invoke_llm_with_usage(
+    llm_model_uuid=model_uuid,
+    messages=[Message(role="user", content="Hello!")],
+)
+print(result.message.content)
+if result.usage is not None:
+    print(result.usage.total_tokens)
+```
+`usage` may be `None`; `prompt_tokens`, `completion_tokens`, and `total_tokens` may also be absent. Missing values do not mean zero usage. Additional provider fields, such as cache usage, are preserved.
+```python
+async for event in self.plugin.invoke_llm_stream_events(
+    llm_model_uuid=model_uuid,
+    messages=[Message(role="user", content="Hello!")],
+):
+    if event.chunk is not None:
+        print(event.chunk.content)
+    if event.usage is not None:
+        print(event.usage.model_dump())
+```
+`LLMStreamEvent` has optional `chunk` and `usage`; the final event may contain usage without text. `invoke_llm_stream` yields only message/tool-call chunks. `MessageChunk.content` is the current chunk; `all_content`, when supplied, is accumulated text. Replace with accumulated text and append only deltas; an `is_final` chunk may still carry text. Model streaming does not send platform messages; see Run Context APIs for explicit streaming replies.
+
+### List Available Parsers
+List Parser plugins currently available on the host, optionally filtered by MIME type.
+```python
+async def list_parsers(self, mime_type: str | None = None) -> list[dict[str, Any]]:
+    """List available Parser plugins"""
+
+# Usage example
+parsers = await self.plugin.list_parsers(mime_type="application/pdf")
+
+# Each item includes plugin_id, plugin_author, plugin_name, name, description, supported_mime_types
+```
+
+### List All Available Tools
+List all available tools in the current LangBot instance (including plugin tools and MCP tools).
+```python
+async def list_tools(self) -> list[dict[str, Any]]:
+    """List all available tools
+    Returns:
+        A list of tool dicts, each containing:
+        - name: Tool name
+        - label: Display label (i18n)
+        - description: Tool description (i18n)
+        - icon: Tool icon
+        - spec: Tool specification (includes llm_prompt and parameters)
+    """
+
+# Example
+tools = await self.plugin.list_tools()
+for tool in tools:
+    print(f"Tool: {tool['name']}")
+```
+
+### Get Tool Detail
+Get detailed information about a specific tool.
+```python
+async def get_tool_detail(self, tool_name: str) -> dict[str, Any]:
+    """Get detailed information about a specific tool
+    Args:
+        tool_name: Tool name (metadata.name, e.g. "get_weather_alerts")
+    Returns:
+        Tool detail dict containing name, label, description, spec (with parameters and llm_prompt)
+    """
+
+# Example
+detail = await self.plugin.get_tool_detail("get_weather_alerts")
+print(detail['spec']['parameters'])
+```
+
+### Call Tool
+Call a specific tool.
+```python
+async def call_tool(
+    self,
+    tool_name: str,
+    parameters: dict[str, Any],
+    session: dict[str, Any],
+    query_id: int,
+) -> dict[str, Any]:
+    """Call a specific tool
+    Args:
+        tool_name: Tool name (metadata.name)
+        parameters: Tool parameters
+        session: Session info
+        query_id: Query ID
+    Returns:
+        Tool response dict
+    """
+
+# Example
+result = await self.plugin.call_tool(
+    tool_name="get_weather_alerts",
+    parameters={"state": "CA"},
+    session={},
+    query_id=0,
+)
+print(result)
+```
+Tool names use `metadata.name` (e.g. `echo_tool`, `get_weather_alerts`), without author or plugin name prefix.
+
+### Persistence Rules
+Plugins must not write data they need to keep to the filesystem (the plugin directory, `data/`, the current working directory, a self-managed SQLite / JSON file, and so on). Anything that has to persist goes through the APIs into LangBot Core's persistent database.
+A plugin runs inside the Plugin Runtime, whose disk is not persistent storage: upgrading or reinstalling a plugin replaces its directory, and the Runtime may run in a separate container or on another machine, so local files can disappear after a restart, migration or scale-out. Local files are also not isolated per plugin and Workspace, and are not backed up with LangBot's data.
+Choose the API by the kind of data:
+| Data | API |
+| --- | --- |
+| Plugin-private state, caches, counters, cursors | `set_plugin_storage` / `get_plugin_storage` (requires the `storage.plugin` capability) |
+| Data shared between plugins | `set_workspace_storage` / `get_workspace_storage` (requires the `storage.workspace` capability) |
+| Runner conversation, actor and runner state | `ctx.state_get` / `ctx.state_set` |
+| Vectors and knowledge base data | RAG API: `vector_upsert` / `vector_search` / `vector_delete` |
+| Config files uploaded by users | `get_config_file` |
+Values are bytes; serialize structured data yourself (for example `json.dumps(data).encode()`). A single value is limited to 10 MiB by default (instance config `plugin.binary_storage.max_value_bytes`); split larger data across several keys.
+Scratch files that processing really needs on disk (for example, input for an external converter) may only go to the system temp directory (`tempfile`) and must be deleted when done. Never assume they still exist on the next call.
+
+### Set Plugin Persistent Data
+Persistently store plugin data. Data stored through this interface can only be accessed by this plugin. Values need to be converted to bytes manually.
+```python
+async def set_plugin_storage(self, key: str, value: bytes) -> None:
+    """Set a plugin storage value"""
+
+# Usage example
+await self.plugin.set_plugin_storage("key", b"value")
+```
+
+### Get Plugin Persistent Data
+```python
+async def get_plugin_storage(self, key: str) -> bytes:
+    """Get a plugin storage value"""
+
+# Usage example
+plugin_storage = await self.plugin.get_plugin_storage("key")
+```
+
+### Get All Plugin Persistent Data Keys
+```python
+async def get_plugin_storage_keys(self) -> list[str]:
+    """Get all plugin storage keys"""
+
+# Usage example
+plugin_storage_keys = await self.plugin.get_plugin_storage_keys()
+```
+
+### Delete Plugin Persistent Data
+```python
+async def delete_plugin_storage(self, key: str) -> None:
+    """Delete a plugin storage value"""
+
+# Usage example
+await self.plugin.delete_plugin_storage("key")
+```
+
+### Get Workspace Persistent Data
+Data stored through this interface can be accessed by all plugins. Values need to be converted to bytes manually.
+```python
+async def set_workspace_storage(self, key: str, value: bytes) -> None:
+    """Set a workspace storage value"""
+
+# Usage example
+await self.plugin.set_workspace_storage("key", b"value")
+```
+
+### Get Workspace Persistent Data
+```python
+async def get_workspace_storage(self, key: str) -> bytes:
+    """Get a workspace storage value"""
+
+# Usage example
+workspace_storage = await self.plugin.get_workspace_storage("key")
+```
+
+### Get All Workspace Persistent Data Keys
+```python
+async def get_workspace_storage_keys(self) -> list[str]:
+    """Get all workspace storage keys"""
+
+# Usage example
+workspace_storage_keys = await self.plugin.get_workspace_storage_keys()
+```
+
+### Delete Workspace Persistent Data
+```python
+async def delete_workspace_storage(self, key: str) -> None:
+    """Delete a workspace storage value"""
+
+# Usage example
+await self.plugin.delete_workspace_storage("key")
+```
+
+### Get Plugin File-typed Config Field Data
+```python
+async def get_config_file(self, file_key: str) -> bytes:
+    """Get a config file value"""
+
+# Usage example
+file_bytes = await self.plugin.get_config_file("key")
+```
+Use this in conjunction with configuration fields of type ``file or array[file``.
+
+## Knowledge Base API
+These APIs are accessible via `self.plugin` in regular components, allowing you to list and retrieve from all knowledge bases in the LangBot instance without Chat restrictions.
+
+### List All Knowledge Bases
+List all available knowledge bases in the LangBot instance.
+```python
+async def list_knowledge_bases(self) -> list[dict[str, Any]]:
+    """List all knowledge bases
+    Returns:
+        List of knowledge base dicts, each containing:
+        - uuid: Knowledge base UUID
+        - name: Knowledge base name
+        - description: Knowledge base description
+    """
+
+# Usage example
+knowledge_bases = await self.plugin.list_knowledge_bases()
+for kb in knowledge_bases:
+    print(f"KB: {kb['name']} ({kb['uuid']})")
+```
+
+### Retrieve from Knowledge Base
+Retrieve relevant documents from any knowledge base.
+```python
+async def retrieve_knowledge(
+    self,
+    kb_id: str,
+    query_text: str,
+    top_k: int = 5,
+    filters: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Retrieve from a knowledge base
+    Args:
+        kb_id: Knowledge base UUID (from list_knowledge_bases)
+        query_text: Search query text
+        top_k: Number of results to return (default: 5)
+        filters: Optional metadata filters for retrieval
+    Returns:
+        List of retrieval result entries
+    """
+
+# Usage example
+results = await self.plugin.retrieve_knowledge(
+    kb_id="kb-uuid-here",
+    query_text="How to configure the system?",
+    top_k=3,
+)
+for entry in results:
+    print(entry)
+```
+These APIs do not require a `query_id` and can be used in regular components (including Tool components). They can access all knowledge bases without being restricted to the current Chat's configuration.
+
+## RAG API
+These APIs are available for `KnowledgeEngine` components to access the LangBot host's embedding models, vector database, and file storage. Access method:
+- In `KnowledgeEngine` component classes: Internal methods of the `self.plugin` object.
+
+### Invoke Embedding Model
+Generate text embeddings using the host's configured embedding model.
+```python
+async def invoke_embedding(
+    self,
+    embedding_model_uuid: str,
+    texts: list[str],
+) -> list[list[float]]:
+    """Generate embeddings using host's embedding model
+    Args:
+        embedding_model_uuid: Embedding model UUID
+        texts: List of texts to embed
+    Returns:
+        List of embedding vectors, one per input text
+    """
+
+# Usage example
+vectors = await self.plugin.invoke_embedding("model_uuid", ["Hello", "World"])
+```
+
+### Vector Upsert
+Upsert vectors to the host's vector database.
+For text-only LangRAG bases, pass `vectors=None`, chunk text in `documents`, and a `metadata.file_id` for each chunk. Search with `search_type="full_text"` and `query_text`. Vector-backed bases still require embeddings.
+```python
+async def vector_upsert(
+    self,
+    collection_id: str,
+    vectors: list[list[float]] | None,
+    ids: list[str],
+    metadata: list[dict[str, Any]] | None = None,
+    documents: list[str] | None = None,
+) -> None:
+    """Upsert vectors
+    Args:
+        collection_id: Target collection ID
+        vectors: List of vectors
+        ids: List of unique IDs for vectors
+        metadata: Optional list of metadata dicts
+        documents: Optional raw text documents. Required for full-text
+            and hybrid search in backends that support them.
+    """
+
+# Usage example
+await self.plugin.vector_upsert(
+    collection_id="kb_uuid",
+    vectors=[[0.1, 0.2, ...], [0.3, 0.4, ...]],
+    ids=["chunk_0", "chunk_1"],
+    metadata=[{"document_id": "doc1"}, {"document_id": "doc1"}],
+    documents=["chunk text 0", "chunk text 1"],
+)
+```
+
+### Vector Search
+Search similar vectors in the host's vector database.
+```python
+async def vector_search(
+    self,
+    collection_id: str,
+    query_vector: list[float] | None = None,
+    top_k: int = 5,
+    filters: dict[str, Any] | None = None,
+    search_type: str = "vector",
+    query_text: str = "",
+) -> list[dict[str, Any]]:
+    """Vector search
+    Args:
+        collection_id: Target collection ID
+        query_vector: Query vector for similarity search
+        top_k: Number of results to return
+        filters: Optional metadata filters
+        search_type: One of 'vector', 'full_text', 'hybrid'
+        query_text: Raw query text, used for full_text and hybrid search
+    Returns:
+        List of search results (dict with id, score, metadata, etc.)
+    """
+
+# Usage example
+results = await self.plugin.vector_search(
+    collection_id="kb_uuid",
+    query_vector=[0.1, 0.2, ...],
+    top_k=5,
+    search_type="hybrid",
+    query_text="search query",
+)
+
+# Return format: [{"id": "chunk_0", "score": 0.123, "metadata": {"document_id": "doc1", ...}}, ...]
+```
+Each result returned by `vector_search` is a dict containing `id` (vector ID), `score` (distance score), and `metadata` (metadata provided during upsert). If you need text content in retrieval results, store the text in metadata during ingestion.
+
+### Vector Delete
+Delete vectors from the host's vector database.
+```python
+async def vector_delete(
+    self,
+    collection_id: str,
+    file_ids: list[str] | None = None,
+    filters: dict[str, Any] | None = None,
+) -> int:
+    """Vector delete
+    Args:
+        collection_id: Target collection ID
+        file_ids: File IDs whose vectors should be deleted
+        filters: Optional metadata filters for deletion
+    Returns:
+        Number of deleted items
+    """
+
+# Usage example
+deleted = await self.plugin.vector_delete(
+    collection_id="kb_uuid",
+    file_ids=["doc_001"],
+)
+```
+The `filters` parameter supports Chroma-style `where` syntax for metadata filtering. Multiple top-level keys are AND-ed. Supported operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`.
+Chroma combines operators on the same field with AND. In Chroma and Valkey Search, an empty `$in` list matches no records and an empty `$nin` list adds no restriction. In Chroma, `{}` and `{"file_id": {"$nin": []}}` match all records for search and listing. With either filter, `delete_by_filter` returns `0` and preserves every record. Valkey Search also requires a usable deletion predicate. Qdrant uses numeric comparison for float equality and membership and rejects non-finite floats in filters.
+```python
+
+# Implicit $eq
+results = await self.plugin.vector_search(
+    collection_id="kb_uuid",
+    query_vector=[0.1, 0.2, ...],
+    filters={"file_id": "abc"},
+)
+
+# Comparison operator
+results = await self.plugin.vector_search(
+    collection_id="kb_uuid",
+    query_vector=[0.1, 0.2, ...],
+    filters={"created_at": {"$gte": 1700000000}},
+)
+
+# In-list operator
+results = await self.plugin.vector_search(
+    collection_id="kb_uuid",
+    query_vector=[0.1, 0.2, ...],
+    filters={"file_type": {"$in": ["pdf", "docx"]}},
+)
+
+# Delete by filter
+deleted = await self.plugin.vector_delete(
+    collection_id="kb_uuid",
+    filters={"file_type": {"$eq": "pdf"}},
+)
+```
+**Note:** Chroma, Qdrant, and SeekDB store full metadata and can filter on any field. Milvus and pgvector only store `text`, `file_id`, and `chunk_uuid` — filters on other fields will be silently ignored.
+Get uploaded file content from the host's storage.
+```python
+async def get_knowledge_file_stream(self, storage_path: str) -> bytes:
+    """Get file content
+    Args:
+        storage_path: File storage path (from FileObject.storage_path)
+    Returns:
+        File content as bytes
+    """
+
+# Usage example
+file_bytes = await self.plugin.get_knowledge_file_stream(context.file_object.storage_path)
+```
+
+## Additional resource APIs
+These methods are also called through `self.plugin`.
+
+### Invoke a rerank model
+```python
+async def invoke_rerank(
+    self, rerank_model_uuid: str, query: str, documents: list[str],
+    top_k: int | None = None, extra_args: dict[str, Any] | None = None,
+    timeout: float = 60.0,
+) -> list[dict[str, Any]]:
+    ...
+scores = await self.plugin.invoke_rerank(
+    rerank_model_uuid=rerank_model_uuid,
+    query="How do I configure a bot?",
+    documents=["Bot configuration guide", "Plugin publishing guide"],
+    top_k=1,
+)
+```
+Results usually contain the original document `index` and `relevance_score`.
+
+### Invoke a parser
+```python
+async def invoke_parser(
+    self, plugin_author: str, plugin_name: str, storage_path: str,
+    mime_type: str, filename: str, metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    ...
+parsers = await self.plugin.list_parsers(mime_type="application/pdf")
+if parsers:
+    parser = parsers[0]
+    parsed = await self.plugin.invoke_parser(
+        plugin_author=parser["plugin_author"],
+        plugin_name=parser["plugin_name"],
+        storage_path=storage_path,
+        mime_type="application/pdf",
+        filename="guide.pdf",
+    )
+```
+`storage_path` is a Host storage path, such as `context.file_object.storage_path` during knowledge ingestion, not a plugin-local path. The result dictionary contains `text`, `sections`, and `metadata`.
+
+### List vector records
+```python
+async def vector_list(
+    self, collection_id: str, filters: dict[str, Any] | None = None,
+    limit: int = 20, offset: int = 0,
+) -> dict[str, Any]:
+    ...
+page = await self.plugin.vector_list(
+    collection_id=collection_id,
+    filters={"file_id": "doc_001"},
+    limit=20,
+    offset=0,
+)
+for item in page["items"]:
+    print(item["id"], item.get("metadata"))
+```
+Returns `items` and `total`. Items contain `id`, `document`, and `metadata`; `total` is a best-effort matching count from the storage backend. Filters use the vector API format above.
+
+### List plugins and commands
+```python
+manifests = await self.plugin.list_plugins_manifest()
+commands = await self.plugin.list_commands()
+```
+Both methods take no arguments and return the Host-provided plugin manifest list and command list respectively.
+
+### Low-level call entry
+`self.plugin.execution` calls Plugin Runtime actions directly by name; the typed methods on this page are built on these actions. In a Runner, `ctx.api.execution` adds the current `run_id` automatically.
+```python
+result = await self.plugin.execution.invoke("list_commands")
+commands = result["commands"]
+```
+`invoke(operation_id, **arguments)` is for actions that return once; `stream(operation_id, **arguments)` returns an async iterator for streaming actions. The `execution.` prefix on the action name is optional. Arguments and results are raw wire payloads (the example returns `{"commands": [...]}`, while `list_commands()` returns the list itself), are not type-checked and may change between versions. It does not bypass authorization: calls are still checked against plugin capabilities and run grants. Prefer the typed methods and use this entry only for actions the SDK does not wrap yet.
+
+### Box sandbox
+These methods use `self.plugin` and the current Workspace. Runner calls automatically retain invocation authorization.
+| Method | Returns | Behavior |
+| --- | --- | --- |
+| `await self.plugin.get_box_status()` | `BoxStatus` | `enabled`, `available`, capacity `limit`, `used`, `remaining`, optional managed `required_reuse_key`, and unavailable `reason` |
+| `await self.plugin.list_boxes()` | `list[BoxSession]` | Box `id` and `status` snapshot (`idle`, `running`, `closing`) |
+| `await self.plugin.acquire_box(reuse_key, options=None)` | `BoxSession` | Reuse the same key or create within capacity; `options` supports `image` |
+Unknown capacity fields are `None`. Zero remaining capacity still permits reuse; Runtime checks creation capacity atomically. The Runner computes reuse keys. When `required_reuse_key` is supplied, use it. Equal keys in different Workspaces never share a Box.
+Use the Runner context to bind the Box before importing attachments or executing tools.
+
+## Typed Artifact helpers
+Use `self.plugin.artifacts` in a plugin or `ctx.api.artifacts` inside a Runner. These helpers use the same seven explicitly granted Workspace operations, not a new transport action or capability. Run calls also require the live run and its frozen `workspace_operations`; an installation grant alone cannot widen a run's access.
+```python
+asset = await self.plugin.artifacts.create("notes.txt", b"bounded content", mime_type="text/plain")
+body = await self.plugin.artifacts.read(asset.id, max_bytes=262144)
+assert body.content == b"bounded content"
+await self.plugin.artifacts.delete(asset.id)
+```
+`create(filename, content: bytes, mime_type=..., ttl_seconds=...)`, `get`, `retain` and `release` return `ArtifactMetadata`. `read` returns `ArtifactData(metadata, content: bytes)`; `read_content` returns the shared structured content list and accepts `mode`, `offset`, `max_chars`, `page_start` and `page_end`. `delete` returns a result dictionary. The SDK encodes/decodes the 256 KiB JSON RPC envelope; do not put its base64 payload into ordinary model text.
+An operation failure raises `ArtifactOperationError`, preserving the Host's `code` and `details`. Discover availability with the existing Workspace catalog (`workspace.list`, including `content_base64` in the create schema); there is no new feature flag. An older or unauthorized Host reports an operation error such as `not_found` or `permission_denied`; never fall back to an internal storage path.
+The existing Workspace action can traverse an independently deployed older Runtime, but use the coordinated Core/SDK/Runtime versions for Artifact cancellation propagation. A cancellation crossing an older hop is only best effort, not proof that the Host mutation stopped. This does not change legacy run `file_id`, upload or delivery contracts. Test the actual deployed combination before relying on the new helpers.
+Unlike the convenience helpers, generated `workspace.artifact` methods return the normal `ok/result/error` envelope and expose the `content_base64` wire field. Do not mix the two result shapes. A shared plugin helper picks up the active run invocation and rejects use after a captured invocation has ended.

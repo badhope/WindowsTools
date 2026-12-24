@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: bigrobot_search_emote
+  label:
+    en_US: Search emote library
+    zh_Hans: 搜索梗图库
+  description:
+    en_US: 'Search the bot''s saved meme/emote library by mood or subject keyword. No match returns what is available instead of a random image.'
+    zh_Hans: '按情绪或主体关键词检索机器人收藏的梗图库；没命中会如实说没有并列出库里现有标签，不会随机甩图。'
+spec:
+  parameters:
+    type: object
+    properties:
+      keyword:
+        type: string
+        description: 'Mood or subject keyword, e.g. 开心, 无语, 猫, 吃瓜, 摸鱼, 晚安. Empty lists a few recent images.'
+    required:
+      - keyword
+    additionalProperties: false
+  llm_prompt: |
+    Search the bot's saved emote/meme library before sending a meme.
+    - Call this when a meme would make the reply livelier, or when the user asks what memes/表情包 the bot has.
+    - The result is JSON: {"ok": true, "count": n, "matched": bool, "note": "...", "labels": [...], "hint": "..."}.
+    - If count > 0 and matched is true, write ONE marker [表情包:<keyword>] in your reply where the meme should appear; the plugin picks a real image and sends it. Do not describe the image or paste paths/URLs.
+    - If count == 0, do NOT write any [表情包:...] marker; either pick a keyword from "labels" that fits, or just reply without a meme. Never pretend you sent one.
+execution:
+  python:
+    path: emote.py
+    attr: SearchEmote

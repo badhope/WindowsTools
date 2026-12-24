@@ -1,0 +1,574 @@
+"""BigRobot Persona —— 从 BigRobot（badhope/bigrobot）移植的角色卡与人设质量插件。
+
+三件事（各自可关）：
+1. 角色卡注入：15 张角色卡（data/characters/*.json）渲染成系统提示词，在
+   PromptPreProcessing 时注入（追加或替换 system 消息）；支持全局切换与单会话覆盖。
+2. 输出质量闸门：NormalMessageResponded 时用确定性规则体检回复（自称 AI、客服腔、
+   报模型名、markdown、emoji、超长、骂人、医疗越界、只喊口号、复读、半截话…），
+   再叠加角色守卫（通用助手腔 / 身份漂移 / 禁忌词 / 口癖）。命中高危或空转时按模式
+   调用宿主模型重写一次（rewrite）或「改写 + 重新生成」两版择优（ensemble）。
+3. 角色能力边界（声明式）：/persona caps 查看按角色收缩的 tools/skills/mcp/extensions
+   白名单；LangBot 当前没有按角色过滤工具列表的钩子，这里只做声明与展示。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import time
+from collections import deque
+
+_PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
+if _PLUGIN_ROOT not in sys.path:
+    sys.path.insert(0, _PLUGIN_ROOT)
+
+from langbot_plugin.api.definition.plugin import BasePlugin
+from langbot_plugin.api.entities.builtin.provider import message as provider_message
+
+from bigrobot_persona_core import ensemble, persona_caps, personas, quality
+from bigrobot_persona_core.character import CharacterCard, load_all
+from bigrobot_persona_core.character_guard import check_reply
+
+logger = logging.getLogger(__name__)
+
+STATE_KEY = "bigrobot_persona_state_v1"
+
+VALID_MODES = ("off", "audit", "rewrite", "ensemble")
+PERSONA_MARKER = "【角色人设 · "
+PERSONA_END = "【角色人设结束】"
+RECENT_MAX = 20
+STAT_KEYS = ("injected", "checked", "high", "rewritten", "regen", "ensemble_chosen",
+             "rewrite_failed", "no_llm", "guard_hits")
+
+
+def _as_bool(value, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if s in ("0", "false", "no", "off", ""):
+            return False
+        if s in ("1", "true", "yes", "on"):
+            return True
+    return default
+
+
+def _as_float(value, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _plain(value) -> str:
+    """把枚举/字符串统一成小写字符串（LauncherTypes.GROUP → group）。"""
+    v = getattr(value, "value", value)
+    return str(v or "").strip().lower()
+
+
+def session_key(launcher_type, launcher_id) -> str:
+    return f"{_plain(launcher_type)}_{launcher_id}"
+
+
+def message_text(msg) -> str:
+    """从宿主返回的 provider Message 里取纯文本（content 可能是 str 或 list[ContentElement]）。"""
+    if msg is None:
+        return ""
+    if isinstance(msg, str):
+        return msg
+    content = getattr(msg, "content", None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for el in content:
+            if isinstance(el, str):
+                parts.append(el)
+            else:
+                t = getattr(el, "text", None)
+                if t:
+                    parts.append(str(t))
+        return "".join(parts)
+    if content is not None:
+        return str(content)
+    chain_fn = getattr(msg, "get_content_platform_message_chain", None)
+    if callable(chain_fn):
+        try:
+            return str(chain_fn())
+        except Exception:
+            return ""
+    return ""
+
+
+class BigRobotPersonaPlugin(BasePlugin):
+    """角色卡 + 人设注入 + 输出质量闸门。"""
+
+    def __init__(self):
+        super().__init__()
+        self.cards: dict[str, CharacterCard] = load_all()
+        self.persona_id: str | None = None  # None = 跟随配置 default_persona；"" = 关闭注入
+        self.chat_overrides: dict[str, str] = {}
+        self.stats: dict[str, int] = {k: 0 for k in STAT_KEYS}
+        self.recent: deque = deque(maxlen=RECENT_MAX)
+        self.last_user: dict[str, str] = {}
+        self.caps_items: dict = {}
+        self._state_loaded = False
+        self._storage_failed = False
+        self._dirty = False
+        self._model_uuid_cache: str | None = None
+        self._llm_warned = False
+
+        # 配置派生值
+        self.inject_enabled = True
+        self.inject_mode = "append"
+        self.default_persona = "zero"
+        self.gate_mode = "rewrite"
+        self.model_uuid = ""
+        self.rewrite_timeout_s = 30.0
+
+    # ------------------------------------------------------------------ lifecycle
+
+    async def initialize(self) -> None:
+        self.sync_config()
+
+    def sync_config(self) -> None:
+        cfg = self.get_config() or {}
+        self.inject_enabled = _as_bool(cfg.get("inject_enabled"), True)
+        mode = str(cfg.get("inject_mode") or "append").strip().lower()
+        self.inject_mode = "replace" if mode == "replace" else "append"
+        default_id = str(cfg.get("default_persona") or "zero").strip()
+        self.default_persona = default_id if default_id in self.cards else "zero"
+        gm = str(cfg.get("gate_mode") or "rewrite").strip().lower()
+        self.gate_mode = gm if gm in VALID_MODES else "rewrite"
+        self.model_uuid = str(cfg.get("model_uuid") or "").strip()
+        self.rewrite_timeout_s = min(120.0, max(5.0, _as_float(cfg.get("rewrite_timeout_s"), 30.0)))
+        self.caps_items = self._parse_caps(cfg.get("persona_caps_items"))
+
+    @staticmethod
+    def _parse_caps(raw) -> dict:
+        if isinstance(raw, dict):
+            data = raw
+        else:
+            text = str(raw or "").strip()
+            if not text:
+                return {}
+            try:
+                data = json.loads(text)
+            except ValueError:
+                logger.warning("bigrobot-persona: persona_caps_items 不是合法 JSON，已忽略")
+                return {}
+        return persona_caps.normalize_items(data)
+
+    async def ensure_ready(self) -> None:
+        self.sync_config()
+        if not self._state_loaded:
+            self._state_loaded = True
+            await self.load_state()
+
+    # ------------------------------------------------------------------ storage
+
+    async def load_state(self) -> None:
+        try:
+            raw = await self.get_plugin_storage(STATE_KEY)
+        except Exception as e:  # 权限未授予 / 无 Host（单测）都走这里
+            logger.info("bigrobot-persona: no plugin state loaded (%s)", e)
+            return
+        if not raw:
+            return
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            data = json.loads(text)
+        except Exception:
+            logger.warning("bigrobot-persona: plugin state is not valid JSON, ignored")
+            return
+        if not isinstance(data, dict):
+            return
+        pid = data.get("persona_id")
+        if pid is None or pid == "" or (isinstance(pid, str) and pid in self.cards):
+            self.persona_id = pid
+        overrides = data.get("chat_overrides")
+        if isinstance(overrides, dict):
+            self.chat_overrides = {str(k): str(v) for k, v in overrides.items()
+                                   if isinstance(v, str) and (v == "" or v in self.cards)}
+        stats = data.get("stats")
+        if isinstance(stats, dict):
+            for k in STAT_KEYS:
+                if isinstance(stats.get(k), int):
+                    self.stats[k] = stats[k]
+        recent = data.get("recent")
+        if isinstance(recent, list):
+            self.recent = deque([r for r in recent if isinstance(r, dict)][-RECENT_MAX:], maxlen=RECENT_MAX)
+
+    async def persist(self, *, force: bool = False) -> None:
+        if self._storage_failed:
+            return
+        if not force and not self._dirty:
+            return
+        payload = {
+            "version": 1,
+            "persona_id": self.persona_id,
+            "chat_overrides": self.chat_overrides,
+            "stats": self.stats,
+            "recent": list(self.recent),
+        }
+        try:
+            await self.set_plugin_storage(STATE_KEY, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            self._dirty = False
+        except Exception as e:
+            self._storage_failed = True
+            logger.warning("bigrobot-persona: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e)
+
+    def _touch(self) -> None:
+        self._dirty = True
+
+    # ------------------------------------------------------------------ persona resolution
+
+    def global_persona_id(self) -> str:
+        if self.persona_id is None:
+            return self.default_persona
+        return self.persona_id
+
+    def current_persona_id(self, skey: str | None = None) -> str:
+        if skey and skey in self.chat_overrides:
+            return self.chat_overrides[skey]
+        return self.global_persona_id()
+
+    def current_card(self, skey: str | None = None) -> CharacterCard | None:
+        pid = self.current_persona_id(skey)
+        return self.cards.get(pid) if pid else None
+
+    def set_global_persona(self, pid: str | None) -> None:
+        self.persona_id = pid
+        self._touch()
+
+    def set_chat_persona(self, skey: str, pid: str | None) -> None:
+        if pid is None:
+            self.chat_overrides.pop(skey, None)
+        else:
+            self.chat_overrides[skey] = pid
+        self._touch()
+
+    # ------------------------------------------------------------------ injection
+
+    def persona_block(self, card: CharacterCard) -> str:
+        return (f"{PERSONA_MARKER}{card.name}（{card.id}）】\n"
+                f"{card.render()}\n{PERSONA_END}")
+
+    def inject_into_messages(self, messages: list, skey: str | None = None) -> bool:
+        """把当前角色人设注入 default_prompt（原地修改 list）。返回是否改动。
+
+        - append：追加到最后一条文本 system 消息末尾；没有 system 就插一条新的；
+        - replace：用角色卡渲染稿替换最后一条文本 system 的消息内容。
+        已经带有人设标记时跳过（避免重复堆叠）。
+        """
+        self.sync_config()
+        if not self.inject_enabled or not messages:
+            return False
+        pid = self.current_persona_id(skey)
+        card = self.cards.get(pid) if pid else None
+        if card is None:
+            return False
+        block = self.persona_block(card)
+        target = None
+        for msg in reversed(messages):
+            if getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str):
+                target = msg
+                break
+        if self.inject_mode == "replace":
+            rendered = card.render()
+            if target is None:
+                messages.insert(0, provider_message.Message(role="system", content=rendered))
+            else:
+                target.content = rendered
+            return True
+        # append
+        for msg in messages:
+            if getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str):
+                if PERSONA_MARKER in msg.content:
+                    return False
+        if target is None:
+            messages.insert(0, provider_message.Message(role="system", content=block))
+            return True
+        base = target.content.rstrip()
+        target.content = (base + "\n\n" + block) if base else block
+        return True
+
+    # ------------------------------------------------------------------ user query memory
+
+    def remember_user_message(self, launcher_type, launcher_id, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        self.last_user[session_key(launcher_type, launcher_id)] = text[:500]
+        if len(self.last_user) > 200:
+            # 简单截断，避免无界增长
+            for k in list(self.last_user)[:50]:
+                self.last_user.pop(k, None)
+
+    def last_user_text(self, skey: str | None) -> str:
+        if not skey:
+            return ""
+        return self.last_user.get(skey, "")
+
+    # ------------------------------------------------------------------ rule audit
+
+    def audit_reply(self, text: str, query: str = "", skey: str | None = None,
+                    channel: str = "qq_group") -> tuple[list[dict], list]:
+        """规则体检 + 角色守卫。返回 (issues, violations)。"""
+        card = self.current_card(skey)
+        persona = card.render() if card else ""
+        issues = quality.critique(text, query, channel=channel, persona=persona)
+        violations = []
+        if card is not None:
+            result = check_reply(text, card, strict_voice=False)
+            violations = result.violations
+            for v in violations:
+                issues.append({"code": f"char_{v.kind}", "severity": quality.SEV_HIGH, "detail": v.detail})
+        return issues, violations
+
+    def _score_with_guard(self, text: str, query: str, card: CharacterCard | None,
+                          channel: str) -> float:
+        persona = card.render() if card else ""
+        score = ensemble.score_answer_with_persona(text, query, channel, persona)
+        if card is not None:
+            guard = check_reply(text, card, strict_voice=False)
+            score -= 20.0 * len(guard.violations)
+        return round(score, 3)
+
+    # ------------------------------------------------------------------ LLM bridge
+
+    async def resolve_model_uuid(self) -> str:
+        if self.model_uuid:
+            return self.model_uuid
+        if self._model_uuid_cache:
+            return self._model_uuid_cache
+        try:
+            models = await self.get_llm_models()
+        except Exception as e:
+            if not self._llm_warned:
+                self._llm_warned = True
+                logger.info("bigrobot-persona: get_llm_models unavailable (%s)", e)
+            return ""
+        first = ""
+        for item in models or []:
+            if isinstance(item, str) and item.strip():
+                first = item.strip()
+                break
+            if isinstance(item, dict):
+                cand = item.get("uuid") or item.get("llm_model_uuid") or item.get("id")
+                if cand:
+                    first = str(cand)
+                    break
+        if first:
+            self._model_uuid_cache = first
+        return first
+
+    def make_llm(self, uuid: str = ""):
+        """构造注入给 quality/ensemble 的 async llm(prompt)->str。"""
+        async def llm(prompt: str) -> str:
+            model = uuid or await self.resolve_model_uuid()
+            if not model:
+                return ""
+            try:
+                reply = await self.invoke_llm(
+                    model,
+                    [provider_message.Message(role="user", content=prompt)],
+                    timeout=self.rewrite_timeout_s,
+                )
+            except Exception as e:
+                logger.warning("bigrobot-persona: invoke_llm failed: %s", type(e).__name__)
+                return ""
+            return message_text(reply).strip()
+        return llm
+
+    # ------------------------------------------------------------------ gate
+
+    def _record(self, entry: dict) -> None:
+        self.recent.append(entry)
+        self._touch()
+
+    async def gate_reply(self, text: str, query: str = "", skey: str | None = None,
+                         channel: str = "qq_group") -> dict:
+        """输出质量闸门：只判不改(audit) / 改写(rewrite) / 改写+重答择优(ensemble)。
+
+        返回 {"text","changed","action","issues_before","issues_after","error"}。
+        任何异常都不允许拖垮回复：出错时原样返回原文。
+        """
+        self.sync_config()
+        original = text or ""
+        out = {"text": original, "changed": False, "action": "keep",
+               "issues_before": [], "issues_after": [], "error": None}
+        if not original.strip() or self.gate_mode == "off":
+            return out
+        try:
+            issues, violations = self.audit_reply(original, query, skey, channel)
+            out["issues_before"] = issues
+            out["issues_after"] = issues
+            self.stats["checked"] += 1
+            if any(i["severity"] == quality.SEV_HIGH for i in issues):
+                self.stats["high"] += 1
+            if violations:
+                self.stats["guard_hits"] += 1
+            if not quality.needs_rewrite(issues) or self.gate_mode == "audit":
+                self._record(self._entry("audit" if self.gate_mode == "audit" else "clean",
+                                         issues, original, original))
+                return out
+
+            uuid = await self.resolve_model_uuid()
+            if not uuid:
+                self.stats["no_llm"] += 1
+                self._record(self._entry("no_llm", issues, original, original))
+                return out
+            llm = self.make_llm(uuid)
+
+            card = self.current_card(skey)
+            base_score = self._score_with_guard(original, query, card, channel)
+            best_text, best_score, action = original, base_score, "keep"
+
+            if self.gate_mode == "rewrite":
+                rewritten = await quality.rewrite(original, issues, query=query,
+                                                  persona=card.render() if card else "", llm=llm)
+                if rewritten and rewritten != original:
+                    score = self._score_with_guard(rewritten, query, card, channel)
+                    if score > base_score:
+                        best_text, best_score, action = rewritten, score, "rewrite"
+                        self.stats["rewritten"] += 1
+                if action == "keep":
+                    self.stats["rewrite_failed"] += 1
+            else:  # ensemble：改写 + 重新生成 两版并行，按规则择优
+                rewritten, regenerated = await asyncio.gather(
+                    quality.rewrite(original, issues, query=query,
+                                    persona=card.render() if card else "", llm=llm),
+                    quality.regenerate_answer(query, card.render() if card else "",
+                                              bad_text=original, llm=llm),
+                )
+                candidates = [("rewrite", rewritten), ("regen", regenerated)]
+                for name, cand in candidates:
+                    if not cand or cand == original:
+                        continue
+                    score = self._score_with_guard(cand, query, card, channel)
+                    if score > best_score:
+                        best_text, best_score, action = cand, score, name
+                if action == "keep":
+                    self.stats["rewrite_failed"] += 1
+                else:
+                    self.stats["rewritten"] += 1
+                    if action == "regen":
+                        self.stats["regen"] += 1
+                    self.stats["ensemble_chosen"] += 1
+
+            if action == "keep":
+                self._record(self._entry("keep", issues, original, original))
+                return out
+
+            after_issues, _ = self.audit_reply(best_text, query, skey, channel)
+            out.update({"text": best_text, "changed": True, "action": action,
+                        "issues_after": after_issues})
+            self._record(self._entry(action, issues, original, best_text))
+            return out
+        except Exception as e:  # noqa: BLE001 - 质量闸门绝不能拖垮回复
+            logger.exception("bigrobot-persona: gate failed")
+            out["error"] = f"{type(e).__name__}: {e}"
+            return out
+
+    @staticmethod
+    def _entry(action: str, issues: list[dict], before: str, after: str) -> dict:
+        return {
+            "t": int(time.time()),
+            "action": action,
+            "codes": sorted({i["code"] for i in issues}),
+            "before": (before or "")[:60],
+            "after": (after or "")[:60],
+        }
+
+    # ------------------------------------------------------------------ formatting
+
+    def status_text(self) -> str:
+        pid = self.current_persona_id()
+        card = self.cards.get(pid) if pid else None
+        lines = ["角色人设与质量闸门（BigRobot Persona）状态"]
+        lines.append(
+            f"· 人设注入：{'开' if self.inject_enabled else '关'}（方式 {self.inject_mode}）；"
+            f"当前角色：{card.name + '（' + card.id + '）' if card else '未启用（/persona use <id>）'}；"
+            f"默认角色：{self.default_persona}；单会话覆盖 {len(self.chat_overrides)} 个"
+        )
+        lines.append(
+            f"· 质量闸门：{self.gate_mode}；重写模型：{self.model_uuid or '自动取宿主第一个模型'}"
+            f"（超时 {self.rewrite_timeout_s:g}s）；角色卡 {len(self.cards)} 张"
+        )
+        lines.append(
+            "· 累计统计：注入 {injected} 次 / 体检 {checked} 条 / 高危 {high} 条 / 改写 {rewritten} 条 / "
+            "重答 {regen} 条 / 择优选中 {ensemble_chosen} 次 / 改写失败 {rewrite_failed} 次 / "
+            "未配置模型 {no_llm} 次 / 角色守卫命中 {guard_hits} 次".format(**self.stats)
+        )
+        if self.recent:
+            lines.append("· 最近体检：")
+            for r in list(self.recent)[-5:]:
+                ts = time.strftime("%H:%M:%S", time.localtime(r.get("t", 0)))
+                codes = ",".join(r.get("codes") or []) or "无问题"
+                lines.append(f"  - {ts} [{r.get('action')}] {codes}｜{r.get('before', '')[:24]}")
+        return "\n".join(lines)
+
+    def format_list(self) -> str:
+        lines = [f"可用角色卡（{len(personas.PRESETS)} 张）："]
+        for p in personas.PRESETS:
+            mark = " ← 当前" if p.id == self.current_persona_id() else ""
+            lines.append(f"· {p.id}｜{p.name}｜{p.category}｜温度 {p.temperature:g}｜{p.description}{mark}")
+        lines.append("切换：/persona use <id>（全局）或 /persona use <id> here（仅本会话）")
+        return "\n".join(lines)
+
+    def format_persona(self, pid: str) -> str:
+        card = self.cards.get(pid)
+        if card is None:
+            return f"没有这个角色：{pid}。用 /persona list 查看可用 id。"
+        rendered = card.render()
+        lines = [
+            f"角色卡：{card.name}（{card.id}）",
+            f"一句话：{card.tagline or '—'}",
+            f"温度：{card.temperature:g}｜版本 v{card.version}｜渲染后 {len(rendered)} 字",
+            f"结构化事实 {len(card.fields)} 条｜经历 {len(card.lore)} 条｜专业底稿 {len(card.knowledge)} 条｜"
+            f"参考语气 {len(card.voice_samples)} 条｜禁忌 {len(card.taboos)} 条",
+        ]
+        if card.catchphrases:
+            lines.append("标志性口癖：" + " / ".join(card.catchphrases))
+        preview = rendered[:260].replace("\n", " ")
+        lines.append(f"预览：{preview}…")
+        return "\n".join(lines)
+
+    def check_text(self, text: str, skey: str | None = None, channel: str = "qq_group") -> str:
+        text = (text or "").strip()
+        if not text:
+            return "用法：/persona check <一段回复文本>"
+        issues, violations = self.audit_reply(text, "", skey, channel)
+        if not issues:
+            card = self.current_card(skey)
+            name = card.name if card else "未启用"
+            return f"体检通过：没有规则问题（当前角色：{name}）。"
+        lines = [f"体检结果：{len(issues)} 个问题" + ("（需重写）" if quality.needs_rewrite(issues) else "（轻微）")]
+        for i in issues:
+            lines.append(f"· [{i['severity']}] {i['code']}：{i['detail']}")
+        return "\n".join(lines)
+
+    def format_caps(self, pid: str) -> str:
+        pid = (pid or self.current_persona_id() or "").strip()
+        if not pid:
+            return "当前没有启用角色。"
+        group = self.caps_items.get(pid)
+        if not group:
+            return f"角色 {pid} 未配置能力边界：默认继承全部工具/技能/MCP/扩展。"
+        lines = [f"角色 {pid} 的能力边界（声明式；LangBot 当前无按角色过滤工具列表的钩子）："]
+        for kind in persona_caps.KINDS:
+            g = group.get(kind) or {}
+            if g.get("mode") == "allow":
+                ids = g.get("ids") or []
+                lines.append(f"· {kind}：只允许 {', '.join(ids) if ids else '（空 = 全部禁止）'}")
+            else:
+                lines.append(f"· {kind}：不限")
+        return "\n".join(lines)
+
+    def reset_stats(self) -> None:
+        self.stats = {k: 0 for k in STAT_KEYS}
+        self.recent.clear()
+        self._touch()

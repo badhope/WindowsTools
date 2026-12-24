@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: default
+  label:
+    en_US: Default Event Listener
+    zh_Hans: 默认事件监听器
+description:
+  en_US: Render QQ faces / emoji / emote-library images into native message components,
+    split long replies, and hint the emoji marker syntax to the model.
+  zh_Hans: 把 QQ 表情、emoji、梗图渲染成原生消息组件，长回复拟人分段，并在系统提示里告知模型可用的表情标记语法。
+spec: {}
+execution:
+  python:
+    path: default.py
+    attr: DefaultEventListener

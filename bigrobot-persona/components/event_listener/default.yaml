@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: default
+  label:
+    en_US: Default Event Listener
+    zh_Hans: 默认事件监听器
+description:
+  en_US: Inject the current character card into the Chat system prompt and run the
+    reply quality gate (rule critique + character guard + optional LLM rewrite / ensemble).
+  zh_Hans: 把当前角色卡注入 Chat 系统提示词，并对回复做质量体检（规则判别 + 角色守卫 + 可选的重写/择优）。
+spec: {}
+execution:
+  python:
+    path: default.py
+    attr: DefaultEventListener

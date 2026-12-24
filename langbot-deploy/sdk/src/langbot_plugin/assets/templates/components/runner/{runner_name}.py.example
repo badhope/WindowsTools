@@ -1,0 +1,36 @@
+from langbot_plugin.api.definition.components.runner import (
+    Runner,
+    RunnerContext,
+    RunnerResult,
+)
+from langbot_plugin.api.entities.builtin.provider.message import Message
+
+
+class {{ runner_attr }}(Runner):
+    async def run(self, ctx: RunnerContext):
+        # Runner.invoke handles session controls first. Handle any custom
+        # commands before rendering the model input for this turn.
+        text = ctx.get_turn_input()
+        if not text.strip():
+            yield RunnerResult.run_failed(
+                ctx.run_id, error="No usable turn input.", code="runner.empty_input"
+            )
+            return
+
+        model = ctx.config.get("model")
+        if not isinstance(model, str) or model.strip() in {"", "__none__", "__none"}:
+            yield RunnerResult.run_failed(
+                ctx.run_id,
+                error="Select a model for this Runner.",
+                code="runner.no_model",
+            )
+            return
+
+        # The run-bound API checks model access. Only return the model's answer.
+        result = await ctx.api.invoke_llm_with_usage(
+            llm_model_uuid=model,
+            messages=[Message(role="user", content=text)],
+        )
+        yield RunnerResult.run_completed(
+            ctx.run_id, message=result.message, usage=result.usage
+        )

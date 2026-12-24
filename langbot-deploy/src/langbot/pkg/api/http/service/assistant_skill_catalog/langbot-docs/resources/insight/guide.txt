@@ -1,0 +1,38 @@
+# LangBot Documentation
+
+> AI agents that work in your chats. Bring AI into Slack, Discord, WeChat, QQ and Lark for community, team and support tasks. Open source or hosted.
+
+AI agents that work in your chats. LangBot brings AI assistants into Slack, Discord, Telegram, WeChat, QQ, Lark and other chat apps to look after your community, take routine work off your team and answer customer questions. It is open source, so you can host it yourself or use it online.
+
+## Start Here
+Getting started takes three steps: pick a chat app, choose an AI, and send a test message.
+| Option | Who it fits | Link |
+|---|---|---|
+| Use online (Recommended) | No code and no server needed; free tier includes LangBot Models | Open LangBot Cloud (https://cloud.langbot.app) |
+| Host it yourself | Run on your own machine or server with one command or Docker | Read the install guide |
+| Let an AI deploy for me | Use Claude Code, Codex, Cursor or another coding agent | Copy the agent prompt |
+
+## Find Docs by Goal
+- Bring AI into our group or team chat: Connect a chat app
+- Choose a model: Configure models
+- Answer using our own docs: Set up a knowledge base
+- Run tasks on a schedule or event: Build workflows
+- Connect existing Dify, n8n or Coze apps: View integration recipes
+- Add plugins, MCP servers or Skills: Plugins · MCP · Skills
+- Build plugins or contribute code: Plugin development · Core dev setup
+
+## Workflows
+Workflows (Beta) arrived in 4.12 so you can automate recurring tasks such as reminders, sign-ups and alert forwarding on a visual canvas. See Workflows.
+<div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "12px" }}>
+</div>
+
+## Workspace Assistant
+Open the Workspace assistant in the bottom-right corner and describe what you want to set up. It checks your existing resources, installs plugins from the extension marketplace when needed, and creates and connects your bot step by step. Complete secret entry and QR code scans on the configuration page, then send a real message in your chat app to verify the reply. For confirmations, attachments and conversation history, see Workspace Assistant.
+
+## Let an AI Agent Help You Deploy and Use LangBot
+Copy the prompt below into your AI assistant. It starts with the official documentation and adapts its help to your environment and goals.
+```text
+Read https://langbot.app/llms.txt first and follow its official guidance to help me deploy and use LangBot, install the LangBot CLI, and configure and manage my instance with the CLI. Adapt to my goals and environment, reuse an existing instance when possible, and verify a real message and reply on my target messaging platform. Respond in English.
+```
+If you run into issues, check troubleshooting or ask in the community.
+This is the 4.0 documentation. For 3.0 documentation, visit https://v3.langbot.app/docs (https://v3.langbot.app/docs).
