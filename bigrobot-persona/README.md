@@ -2,7 +2,7 @@
 
 从 BigRobot（badhope/bigrobot）的 `core/character.py`、`core/character_guard.py`、`core/quality.py`、
 `core/ensemble.py`、`core/personas.py`、`core/persona_caps.py` 以及 `scripts/persona_*.py`、`scripts/character_harness.py`
-移植的 LangBot 插件（v0.0.6，插件名 `badhope/bigrobot-persona`）。
+移植的 LangBot 插件（v0.0.7，插件名 `badhope/bigrobot-persona`）。
 
 装一个包，同时拿到三样东西：
 
@@ -18,7 +18,7 @@
 ## 安装
 
 ```bash
-lbp install dist/badhope-bigrobot-persona-0.0.6.lbpkg
+lbp install dist/badhope-bigrobot-persona-0.0.7.lbpkg
 ```
 
 装完到 LangBot 插件配置里确认三件事：
@@ -157,7 +157,7 @@ export OPENAI_MODEL=your-model
 
 ```bash
 python -m pytest tests -q      # 92 passed
-lbp build                      # → dist/badhope-bigrobot-persona-0.0.6.lbpkg
+lbp build                      # → dist/badhope-bigrobot-persona-0.0.7.lbpkg
 ```
 
 测试覆盖：角色卡加载/渲染/反查/坏文件容错、角色守卫四类判据、`quality.critique` 全部规则码、

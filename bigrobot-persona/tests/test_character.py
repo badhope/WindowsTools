@@ -102,3 +102,13 @@ def test_dazuiyu_does_not_dismiss_with_doubao():
     issues = critique("问豆包去，这么简单", "就业问题如何解决", channel="qq", persona=card.render())
     assert any(i.get("code") == "product_dodge" for i in issues)
     assert not any(i.get("code") == "product_dodge" for i in critique("行吧，我说两句", "就业问题如何解决"))
+
+
+def test_dazuiyu_has_rich_everyday_scenarios():
+    card = load_all()["dazuiyu"]
+    assert len(card.playbook) >= 45
+    assert len(card.voice_samples) >= 30
+    assert any(k.get("topic") == "活人感" for k in card.knowledge)
+    assert any("在吗" in p.get("when", "") for p in card.playbook)
+    assert any("拿 offer" in p.get("when", "") for p in card.playbook)
+    assert "豆包" not in card.render()
