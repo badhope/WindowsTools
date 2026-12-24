@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: convert_units
+  label:
+    en_US: Unit converter
+    zh_Hans: 单位换算
+  description:
+    en_US: 'Convert between common units: length, mass, area, volume, speed, data size, time and temperature. Supports Chinese and English unit names.'
+    zh_Hans: '常用单位换算：长度、重量、面积、体积、速度、数据量、时间和温度；支持中英文单位名（如 公里/英里、斤/公斤、摄氏度/华氏度）。'
+spec:
+  parameters:
+    type: object
+    properties:
+      value:
+        type: number
+        description: 'Numeric value to convert.'
+      from_unit:
+        type: string
+        description: 'Source unit, e.g. km, m, 斤, kg, c, f, GB.'
+      to_unit:
+        type: string
+        description: 'Target unit, e.g. mile, cm, 两, g, f, c, MB.'
+    required:
+    - value
+    - from_unit
+    - to_unit
+    additionalProperties: false
+  llm_prompt: |
+    Use this tool for unit conversions (length, weight, temperature, area, volume, speed, data size, time).
+    - Examples: 5 公里 to 英里 -> value=5, from_unit=公里, to_unit=英里; 36.5C to F -> value=36.5, from_unit=c, to_unit=f.
+    - Result is {"ok": true, "result": 3.10686, "dimension": "length"}. Report that result; if ok is false, tell the user the units are incompatible or unsupported.
+execution:
+  python:
+    path: convert.py
+    attr: ConvertUnits

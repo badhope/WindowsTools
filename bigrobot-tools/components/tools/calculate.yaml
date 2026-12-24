@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: calculate
+  label:
+    en_US: Calculator
+    zh_Hans: 计算器
+  description:
+    en_US: 'Evaluate an arithmetic expression safely (+, -, *, /, //, %, **, parentheses, sqrt, round, sin, cos, log, pi...). Use it for exact math instead of mental arithmetic.'
+    zh_Hans: '安全计算数学表达式（加减乘除、乘方、括号、sqrt、round、sin、cos、log、pi 等），复杂或容易算错的题先调它。'
+spec:
+  parameters:
+    type: object
+    properties:
+      expression:
+        type: string
+        description: 'Arithmetic expression, e.g. (1200*0.85+99)/3 or sqrt(144)+2**10.'
+    required:
+    - expression
+    additionalProperties: false
+  llm_prompt: |
+    Use this tool for arithmetic, percentages, discounts, powers, roots, averages, or any nontrivial calculation where exact numbers matter.
+    - Pass a plain math expression such as (1200*0.85+99)/3. Percent like 15% should be written as 0.15.
+    - Result is {"ok": true, "result": 123.45}. Use that result in your answer; if ok is false, explain the error briefly.
+execution:
+  python:
+    path: calculate.py
+    attr: Calculate

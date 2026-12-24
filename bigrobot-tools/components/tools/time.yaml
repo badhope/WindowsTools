@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: get_time
+  label:
+    en_US: Current time
+    zh_Hans: 当前时间
+  description:
+    en_US: 'Get the current date, time and weekday (defaults to Asia/Shanghai).'
+    zh_Hans: '获取当前日期、时间和星期（默认北京时间 Asia/Shanghai）。'
+spec:
+  parameters:
+    type: object
+    properties:
+      timezone:
+        type: string
+        description: 'Optional IANA timezone, e.g. Asia/Shanghai, Asia/Tokyo, UTC.'
+    additionalProperties: false
+  llm_prompt: |
+    Use this tool when the user asks what date/time/weekday it is today, how many days until something, or any answer that depends on today's exact date.
+    - Result is {"ok": true, "date": "YYYY-MM-DD", "time": "HH:MM:SS", "weekday": "周五", "timezone": "Asia/Shanghai"}.
+    - Use the returned date as the source of truth; do not invent dates. If timezone is unclear, use the default.
+execution:
+  python:
+    path: time.py
+    attr: GetTime

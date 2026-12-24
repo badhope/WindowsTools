@@ -18,7 +18,8 @@ BigRobot 是基于 LangBot 社区版 v4.12.4 定制的群聊机器人工作台�
 
 - **群聊护栏**：提示词注入拦截、系统提示/密钥泄露拦截、机器人乒乓循环检测、拟人发送节流。
 - **动作风控**：31 个平台动作按 L0 / L1 / L2 风险分级，高危动作人工审批，SHA-256 审计哈希链。
-- **安全抓取**：`safe_fetch_url` 只允许公网 HTTP/HTTPS，拦截内网地址、云元数据、非 HTTP 协议与重定向绕过。
+- **安全抓取**：`safe_fetch_url` 只允许公网 HTTP/HTTPS，拦截内网地址、云元数据、非 HTTP 协议与重定向绕过；`web_search` 提供必应 RSS 联网搜索。
+- **日常工具箱**：`get_weather` 实时天气与 1-3 天预报（Open-Meteo 免 Key）、`get_time` 当前时间、`calculate` 安全计算、`convert_units` 常用单位换算。
 - **表情与梗图**：QQ 原生小黄脸渲染、可检索梗图库、长回复拟人分段。
 - **角色与质量闸门**：15 张角色卡、人设注入，支持 audit / rewrite / ensemble 输出质量检查。
 - **知识库与长期记忆**：LangRAG 混合检索、Chroma 本地向量库、GeneralParsers 文档解析、LongTermMemory 会话级记忆。
@@ -32,6 +33,7 @@ bigrobot-actions/     动作风险分级、审批与审计插件
 bigrobot-webguard/    SSRF 安全抓取插件
 bigrobot-emotes/      QQ 表情、梗图库与拟人分段插件
 bigrobot-persona/     角色卡、人设注入与质量闸门插件
+bigrobot-tools/       天气、时间、计算、单位换算日常工具箱插件
 langbot-deploy/       定制后的 LangBot v4.12.4 应用源码
 brand/                BigRobot Logo 与图标源文件
 assets/emotes/        内置示例梗图
@@ -59,6 +61,7 @@ docs/                 使用说明与界面截图
 | `bigrobot-webguard` | 公网安全抓取与 SSRF 防护 |
 | `bigrobot-emotes` | QQ 表情渲染、梗图库检索、长回复拟人分段 |
 | `bigrobot-persona` | 角色卡、人设注入与回复质量闸门 |
+| `bigrobot-tools` | 天气查询、当前时间、安全计算与单位换算 |
 
 ## 开发与测试
 

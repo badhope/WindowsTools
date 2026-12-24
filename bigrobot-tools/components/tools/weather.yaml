@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: get_weather
+  label:
+    en_US: Weather
+    zh_Hans: 天气查询
+  description:
+    en_US: 'Get current weather and 1-3 day forecast for a city (Open-Meteo, no API key). Returns JSON with temperature, feels-like, humidity, wind, rain probability and weather description.'
+    zh_Hans: '查询指定城市的实时天气和未来 1-3 天预报（Open-Meteo 免 Key），返回温度、体感、湿度、风力、降雨概率和天气描述。'
+spec:
+  parameters:
+    type: object
+    properties:
+      city:
+        type: string
+        description: 'City name, e.g. 潮州、广州、北京、Tokyo.'
+      days:
+        type: integer
+        description: 'Forecast days 1-3; defaults to 1.'
+    required:
+    - city
+    additionalProperties: false
+  llm_prompt: |
+    Use this tool when the user asks about weather, temperature, whether to bring an umbrella, or what to wear today.
+    - Pass a clear city name in Chinese or English. If the user does not mention a city and there is no obvious location in context, ask which city instead of guessing.
+    - Result is {"ok": true, "city": ..., "current": {"weather", "temperature_c", "feels_like_c", "humidity", "wind_kmh", "precipitation_mm"}, "daily": [{"date", "weekday", "weather", "max_c", "min_c", "precip_prob"}]}.
+    - Report the real numbers from the tool, not from memory. If ok is false, say the weather lookup failed and why.
+execution:
+  python:
+    path: weather.py
+    attr: GetWeather
