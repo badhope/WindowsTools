@@ -1,6 +1,6 @@
 # bigrobot-emotes — QQ 表情 · 梗图库 · 拟人分段
 
-从 BigRobot 的 `gateway/humanize.py` 与表情/梗图库相关逻辑移植的 LangBot 插件（v0.0.1，插件名 `badhope/bigrobot-emotes`）。
+从 BigRobot 的 `gateway/humanize.py` 与表情/梗图库相关逻辑移植的 LangBot 插件（v0.0.2，插件名 `badhope/bigrobot-emotes`）。
 把模型写出来的「文字表情标记」翻译成 QQ 原生表情组件，把长回复拆成几句像人一样发。
 
 ## 做了什么
@@ -12,15 +12,18 @@
 2. **梗图库**：`[表情包:关键词]` 从收藏库里按关键词打分挑一张可发送图片（图片 URL / `base64://` / 本地文件读成
    base64 ≤512KB），避开最近 8 条不重复；空关键词/「随便」从最近 60 条里随机。收藏库存插件 KV（去重最近 50、LRU 淘汰），
    容量 `max_emotes`。`mface`（商城表情）能存能检索但明确标为不可发送。
-3. **模型工具 `bigrobot_search_emote(keyword)`**：让模型在写 `[表情包:关键词]` 之前先查库里有什么关键词、
+3. **奶蛙捧腹大笑高频机制**：提示词里把 `[表情包:捧腹大笑]` 定为大嘴鱼的“招牌反应”；
+   对没有显式表情标记的闲聊回复，插件按 `auto_laugh_prob`（默认 0.75，带笑点时 0.95）自动补一张奶蛙捧腹大笑，
+   技术/代码/医疗/法律等正经回复跳过。素材库当前内置 36 张奶蛙大笑图（23 张高频主力 + 13 张场景变体）。
+4. **模型工具 `bigrobot_search_emote(keyword)`**：让模型在写 `[表情包:关键词]` 之前先查库里有什么关键词、
    哪些条不可发送；同时在 Chat 系统提示末尾追加一段「【表情与梗图】」语法说明（含当前可发送张数）。
-4. **拟人分段**：超过 `split_max_chars` 的回复按句子拆成最多 `split_max_parts` 条；`[CQ:...]` 与 `[表情包:...]`
+5. **拟人分段**：超过 `split_max_chars` 的回复按句子拆成最多 `split_max_parts` 条；`[CQ:...]` 与 `[表情包:...]`
    在切分时受占位保护不被切坏；首条由 LangBot 正常发出，其余气泡后台按 `split_interval_s` 间隔补发，绝不丢内容。
 
 ## 安装与配置
 
 ```bash
-lbp install dist/badhope-bigrobot-emotes-0.0.1.lbpkg
+lbp install dist/badhope-bigrobot-emotes-0.0.2.lbpkg
 ```
 
 权限：`storage.plugin`（收藏库与统计）。无额外第三方依赖。
@@ -34,6 +37,8 @@ lbp install dist/badhope-bigrobot-emotes-0.0.1.lbpkg
 | `split_max_chars` | integer | `90` | 每段最大字数（20–500） |
 | `split_max_parts` | integer | `3` | 最多拆成几条（1–5），多出的内容并入最后一条 |
 | `split_interval_s` | float | `1.2` | 后续气泡发送间隔（0–10 秒） |
+| `auto_laugh_enabled` | boolean | `true` | 日常闲聊没写表情包标记时，自动补一张奶蛙捧腹大笑 |
+| `auto_laugh_prob` | float | `0.75` | 自动配大笑图的概率（0–1）；回复带笑点/吹牛口头禅时临时 +0.20（上限 0.95），技术/医疗/求助类不自动配 |
 | `emote_dir` | string | `''` | 梗图素材根目录（收藏库里相对路径相对于它解析；读成 base64 发送，不要求 NapCat 能访问这个路径） |
 | `max_emotes` | integer | `120` | 收藏库容量（1–300），超出淘汰最旧 |
 
@@ -63,7 +68,7 @@ lbp install dist/badhope-bigrobot-emotes-0.0.1.lbpkg
 ## 测试
 
 ```bash
-python -m pytest tests -q   # 54 passed
+python -m pytest tests -q   # 57 passed
 lbp build
 ```
 

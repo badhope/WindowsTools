@@ -44,6 +44,10 @@ class DefaultEventListener(EventListener):
     async def _on_prompt_preprocessing(self, event_context: context.EventContext):
         plugin = self.plugin
         await plugin.ensure_ready()
+        try:
+            plugin.remember_query(event_context.event)
+        except Exception:
+            logger.exception("bigrobot-emotes: remember_query failed")
         if not plugin.render_enabled or not plugin.prompt_hint_enabled:
             return
         ev = event_context.event
@@ -72,6 +76,8 @@ class DefaultEventListener(EventListener):
         text = str(getattr(ev, "response_text", "") or "")
         if not text.strip():
             return
+        text = plugin.maybe_auto_laugh(ev, text)
+        ev.response_text = text
 
         chains = plugin.build_reply(text)
         if not chains:

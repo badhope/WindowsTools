@@ -6,14 +6,14 @@
 2. **拟人发送节流** —— 打字延迟 + 群聊随机最小间隔 + 每小时上限，别秒回、别刷屏。
 3. **注入 / 泄露护栏** —— 输入拦越狱提示词，输出拦 system prompt / API Key 泄露。
 
-版本 `0.0.1`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
+版本 `0.0.4`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
 唯一申请的权限是 `storage.plugin`，用来把静默表存进插件存储、重启后继续生效。
 
 ---
 
 ## 安装
 
-**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.1.lbpkg`。
+**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.4.lbpkg`。
 
 **方式 B**：把整个 `bigrobot-guard/` 目录放进 LangBot 的 `plugins/` 下，重启容器，在 WebUI 里启用。
 
@@ -101,7 +101,7 @@
 cd bigrobot-guard && python3 -m pytest tests -q
 
 # 打包
-lbp build   # → dist/badhope-bigrobot-guard-0.0.1.lbpkg
+lbp build   # → dist/badhope-bigrobot-guard-0.0.4.lbpkg
 ```
 
 目录结构：

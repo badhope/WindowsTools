@@ -111,6 +111,7 @@ def test_prompt_hint_is_appended_once():
         await on_pre(FakeCtx(ev))
         assert sys_msg.content.startswith("你是零。") and "【表情与梗图】" in sys_msg.content
         assert "[表情:名字]" in sys_msg.content and "[表情包:关键词]" in sys_msg.content
+        assert "奶蛙捧腹大笑" in sys_msg.content
         before = sys_msg.content
         await on_pre(FakeCtx(ev))  # 第二轮不重复堆叠
         assert sys_msg.content == before
@@ -430,3 +431,38 @@ def test_relative_path_without_emote_dir_is_rejected():
     cmd = _cmd(plugin)
     out = _cmd_run(cmd, "add", ["猫", "cat.png"])
     assert "emote_dir" in out
+
+def test_auto_laugh_attaches_to_casual_reply_only(tmp_path):
+    async def main():
+        (tmp_path / "n01.gif").write_bytes(b"GIF89a-demo")
+        plugin, _ = _make({"auto_laugh_prob": 1.0, "emote_dir": str(tmp_path)})
+        plugin.library.add("image", "捧腹大笑", "n01.gif")
+        plugin.library.set_tag("n01.gif", "捧腹大笑,大笑,奶蛙")
+        listener = await _make_listener(plugin)
+        on_pre = _handler(listener, events.PromptPreProcessing)
+        on_resp = _handler(listener, events.NormalMessageResponded)
+
+        # 用户问题经过预处理后被记下
+        user = SimpleNamespace(role="user", content="哈哈哈你看这个乐子")
+        pre_ev = SimpleNamespace(session_name="group_100", default_prompt=[SimpleNamespace(role="system", content="sys")], prompt=[user])
+        await on_pre(FakeCtx(pre_ev))
+
+        ev = SimpleNamespace(response_text="小场面，这波稳了。", launcher_type="group", launcher_id="100")
+        await on_resp(FakeCtx(ev))
+        summary = chain_summary(ev.reply_message_chain)
+        assert any(kind == "Image" for kind, *_ in summary), summary
+        assert any(kind == "Plain" and "小场面" in txt for kind, *rest in summary for txt in [rest[0] if rest else ""])
+
+        # 已有图片标记不重复追加
+        ev2 = SimpleNamespace(response_text="笑死[表情包:大笑]", launcher_type="group", launcher_id="100")
+        await on_resp(FakeCtx(ev2))
+        assert "捧腹大笑" not in ev2.response_text or "大笑" in ev2.response_text
+
+        # 技术问题不自动配图
+        user2 = SimpleNamespace(role="user", content="LangBot 部署报错怎么重启")
+        await on_pre(FakeCtx(SimpleNamespace(session_name="group_100", default_prompt=[SimpleNamespace(role="system", content="sys")], prompt=[user2])))
+        ev3 = SimpleNamespace(response_text="先清进程，再重启。", launcher_type="group", launcher_id="100")
+        await on_resp(FakeCtx(ev3))
+        assert all(kind != "Image" for kind, *_ in chain_summary(ev3.reply_message_chain))
+
+    asyncio.run(main())

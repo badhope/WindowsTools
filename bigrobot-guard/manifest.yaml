@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-guard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.1
+  version: 0.0.4
   description:
     en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
     zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
@@ -122,6 +122,46 @@ spec:
         en_US: 'Canned reply when an injection attempt is blocked.'
         zh_Hans: '命中注入护栏时回复给用户的固定话术。'
       default: '这个话题就到此为止吧。有别的想聊的，随时开口。'
+      required: false
+    - name: sensitive_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable hard-sensitive deflection (input)
+        zh_Hans: 开启硬敏感话题打太极
+      description:
+        en_US: 'Detect hard-sensitive input and reply with a short in-character deflection before it reaches the LLM, so the keyword is never repeated.'
+        zh_Hans: '命中涉政、暴恐、开盒等硬敏感输入时，在进 LLM 前直接用大嘴鱼口吻打太极转话题，不复述敏感词。'
+      default: true
+      required: true
+    - name: sensitive_reply
+      type: string
+      label:
+        en_US: Sensitive deflection reply
+        zh_Hans: 敏感话题打太极话术
+      description:
+        en_US: 'Canned in-character deflection used when hard-sensitive input is blocked.'
+        zh_Hans: '命中硬敏感输入时回复的转话题话术。'
+      default: '这话题不在今天的发布会议程里，跳过。换点能聊的，聊吃的、聊技术、聊乐子都行。'
+      required: false
+    - name: filter_leak_reply
+      type: string
+      label:
+        en_US: Upstream filter-error reply
+        zh_Hans: 上游风控报错时的回复话术
+      description:
+        en_US: 'In-character reply used when the model endpoint leaks an English moderation/filter error as message text.'
+        zh_Hans: '上游端点把英文风控/内容过滤报错当正文吐出来时，替换成这句大嘴鱼口吻的话。'
+      default: '刚信号抽了一下，你再说一遍？'
+      required: false
+    - name: extra_sensitive_patterns
+      type: text
+      label:
+        en_US: Extra hard-sensitive regexes (one per line)
+        zh_Hans: 附加硬敏感正则（每行一条）
+      description:
+        en_US: 'Optional extra regexes for hard-sensitive deflection, case-insensitive. Invalid lines are skipped.'
+        zh_Hans: '可选的硬敏感附加正则，每行一条；非法正则会被跳过。'
+      default: ''
       required: false
     - name: output_guard_enabled
       type: boolean

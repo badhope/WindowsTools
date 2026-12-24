@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-emotes
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.1
+  version: 0.0.2
   description:
     en_US: 'QQ faces, emoji and meme library ported from BigRobot: renders [表情:name] / emoji / markdown into native Face and Plain components, picks real memes from a saved library via [表情包:keyword], splits long replies into human-like bursts, and exposes a search tool to the model.'
     zh_Hans: '从 BigRobot 移植的 QQ 表情与梗图库：把 [表情:名] / emoji / markdown 渲染成原生 QQ 表情组件，[表情包:关键词] 从收藏库挑真图发送，长回复拟人分段，并给模型提供梗图检索工具。'
@@ -92,6 +92,26 @@ spec:
         en_US: 'Wait time before each extra bubble after the first (0-10).'
         zh_Hans: '首条之外，每个后续气泡发送前等待的时间（0-10 秒）。'
       default: 1.2
+      required: false
+    - name: auto_laugh_enabled
+      type: boolean
+      label:
+        en_US: Auto-attach Naiwa belly-laugh meme
+        zh_Hans: 闲聊自动补奶蛙捧腹大笑
+      description:
+        en_US: 'For casual replies without a meme/image marker, append a Naiwa belly-laugh sticker with a high probability. Technical and serious help answers are skipped.'
+        zh_Hans: '日常闲聊回复里没有表情包/图片标记时，按高概率自动补一张奶蛙捧腹大笑；技术、医疗、求助等正经回答不自动配。'
+      default: true
+      required: false
+    - name: auto_laugh_prob
+      type: float
+      label:
+        en_US: Auto laugh probability
+        zh_Hans: 自动配大笑图概率
+      description:
+        en_US: 'Probability (0-1) of attaching a Naiwa belly-laugh sticker to a casual reply without an explicit meme marker. Default 0.75.'
+        zh_Hans: '没有显式表情包标记的闲聊回复，自动补奶蛙捧腹大笑的概率（0-1），默认 0.75，越高越常发。'
+      default: 0.75
       required: false
     - name: emote_dir
       type: string

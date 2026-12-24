@@ -57,13 +57,14 @@ def _make(cfg=None, host=None):
     host = host or FakeHost()
     plugin = BigRobotPersonaPlugin()
     plugin._legacy_config = {**DEFAULT_CFG, **(cfg or {})}
+    plugin.sync_config()
     host.attach(plugin)
     return plugin, host
 
 
 def test_initial_cards_and_defaults():
     plugin, _ = _make()
-    assert len(plugin.cards) == 15
+    assert len(plugin.cards) == 16
     assert plugin.global_persona_id() == "zero"
     assert plugin.current_card().id == "zero"
     plugin.sync_config()
@@ -78,7 +79,7 @@ def test_bad_config_falls_back_safely():
                        "persona_caps_items": "{bad json"})
     plugin.sync_config()
     assert plugin.inject_mode == "append"
-    assert plugin.default_persona == "zero"
+    assert plugin.default_persona == "dazuiyu"
     assert plugin.gate_mode == "rewrite"
     assert plugin.rewrite_timeout_s == 120.0
     assert plugin.caps_items == {}

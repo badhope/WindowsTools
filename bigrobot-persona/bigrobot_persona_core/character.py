@@ -38,6 +38,7 @@ class CharacterCard:
     narrative: dict = field(default_factory=dict)
     lore: tuple[dict, ...] = ()
     knowledge: tuple[dict, ...] = ()
+    playbook: tuple[dict, ...] = ()
     avatar: str = ""
     unknown_policy: str = ""
     taboos: tuple[str, ...] = ()
@@ -93,9 +94,20 @@ class CharacterCard:
                 parts.append("【专业底稿】\n这些是你真正懂的东西。回答对应领域的问题时优先用这里的口径；"
                              "底稿没写到的细节，说需要核实，不要凭印象补：\n" + "\n".join(rows))
 
+        if self.playbook:
+            rows = []
+            for item in self.playbook:
+                when = str(item.get("when") or "").strip()
+                reply = str(item.get("reply") or "").strip()
+                if when and reply:
+                    rows.append(f"- {when} → {reply}")
+            if rows:
+                parts.append("【场景反应手册】\n碰到下面这些场景，只按反应方向临场接话。例句只是举例，不是固定台词；先看对方具体说了什么、语境和关系，再像活人一样现组织一句，别套模板、别复用同一句：\n"
+                             + "\n".join(rows))
+
         if self.voice_samples:
             samples = "\n".join(f"· {s}" for s in self.voice_samples)
-            parts.append("【参考语气】\n下面是你平时说话的样子，学的是语气和节奏，不是照抄句子：\n" + samples)
+            parts.append("【参考语气】\n下面只是参考语气和节奏，不是台词本；别照抄，也别反复用里面同一句：\n" + samples)
 
         if self.taboos:
             parts.append("【不许做的事】\n" + "\n".join(f"- {t}" for t in self.taboos))
@@ -114,6 +126,7 @@ class CharacterCard:
             "narrative": dict(self.narrative),
             "lore": [dict(x) for x in self.lore],
             "knowledge": [dict(x) for x in self.knowledge],
+            "playbook": [dict(x) for x in self.playbook],
             "avatar": self.avatar,
             "unknown_policy": self.unknown_policy,
             "taboos": list(self.taboos),
@@ -136,6 +149,7 @@ def load_card(path: Path) -> CharacterCard:
         narrative=dict(data.get("narrative") or {}),
         lore=tuple(data.get("lore") or ()),
         knowledge=tuple(data.get("knowledge") or ()),
+        playbook=tuple(data.get("playbook") or ()),
         avatar=str(data.get("avatar") or ""),
         unknown_policy=str(data.get("unknown_policy") or ""),
         taboos=tuple(data.get("taboos") or ()),

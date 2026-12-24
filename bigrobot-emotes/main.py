@@ -13,6 +13,8 @@ import asyncio
 import json
 import logging
 import os
+import random
+import re
 import sys
 from typing import Optional
 
@@ -77,7 +79,10 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_chars = 90
         self.split_max_parts = 3
         self.split_interval_s = 1.2
+        self.auto_laugh_enabled = True
+        self.auto_laugh_prob = 0.75
         self.emote_dir = ""
+        self._last_queries: dict[str, str] = {}
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -93,6 +98,8 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_chars = _as_int(cfg.get("split_max_chars"), 90, 20, 500)
         self.split_max_parts = _as_int(cfg.get("split_max_parts"), 3, 1, 5)
         self.split_interval_s = _as_float(cfg.get("split_interval_s"), 1.2, 0.0, 10.0)
+        self.auto_laugh_enabled = _as_bool(cfg.get("auto_laugh_enabled"), True)
+        self.auto_laugh_prob = _as_float(cfg.get("auto_laugh_prob"), 0.75, 0.0, 1.0)
         self.emote_dir = str(cfg.get("emote_dir") or "").strip()
         self.library.base_dir = self.emote_dir
         self.library.max_items = _as_int(cfg.get("max_emotes"), 120, 1, 300)
@@ -238,12 +245,90 @@ class BigRobotEmotesPlugin(BasePlugin):
         payload = self.search_payload(keyword)
         return json.dumps({"ok": True, "keyword": (keyword or "").strip(), **payload}, ensure_ascii=False)
 
+    # 判断是不是技术/正经求助类提问：这类回答不自动塞大笑图，避免显得轻浮。
+    _TASK_QUERY_RE = re.compile(
+        r"部署|命令|配置|代码|报错|异常|traceback|安装|插件|重启|端口|接口|\bapi\b|sql|数据库|脚本|"
+        r"教程|怎么实现|如何解决|原理|文档|手册|翻译|论文|作业|法律|合同|医疗|症状|急救|"
+        r"医院|吃药|疼|难受|不舒服|自杀|轻生|抑郁|报警|违法|毒品",
+        re.I,
+    )
+    _SERIOUS_RE = re.compile(
+        r"自杀|轻生|抑郁|医院|急救|报警|违法|毒品|去世|病危|绝症|遗书|不想活",
+        re.I,
+    )
+
+    def remember_query(self, event) -> None:
+        """在 PromptPreProcessing 记下当前用户问题，供回复阶段判断是否适合自动配奶蛙大笑。"""
+        session_name = str(getattr(event, "session_name", "") or "")
+        if not session_name:
+            return
+        query = ""
+        try:
+            msgs = list(getattr(event, "prompt", None) or [])
+        except Exception:
+            msgs = []
+        for msg in reversed(msgs):
+            if getattr(msg, "role", "") != "user":
+                continue
+            content = getattr(msg, "content", "")
+            if isinstance(content, str):
+                query = content
+            elif isinstance(content, list):
+                parts = []
+                for part in content:
+                    if isinstance(part, str):
+                        parts.append(part)
+                    else:
+                        t = getattr(part, "text", None) or getattr(part, "thinking", None)
+                        if isinstance(t, str):
+                            parts.append(t)
+                query = " ".join(parts)
+            break
+        self._last_queries[session_name] = query[:500]
+        if len(self._last_queries) > 200:
+            for key in list(self._last_queries)[:100]:
+                self._last_queries.pop(key, None)
+
+    def maybe_auto_laugh(self, event, text: str) -> str:
+        """高概率给日常闲聊补一张奶蛙捧腹大笑；技术/正经求助与已有图片的回复不打扰。"""
+        if not self.auto_laugh_enabled or not self.library.items:
+            return text
+        out = text or ""
+        if any(m in out for m in ("[表情包", "[CQ:image", "[图片:", "[图片：")):
+            return out
+        if len(out) > 260 or "```" in out:
+            return out
+        if self._SERIOUS_RE.search(out):
+            return out
+        lt = str(getattr(event, "launcher_type", "") or "")
+        lid = str(getattr(event, "launcher_id", "") or "")
+        query = self._last_queries.get(f"{lt}_{lid}", "") if lt and lid else ""
+        if query and self._TASK_QUERY_RE.search(query):
+            return out
+        prob = self.auto_laugh_prob
+        if re.search(r"哈哈|笑死|小场面|不是我吹|遥遥领先|就这|绷不住|乐子|离谱|小丑", out):
+            prob = min(0.95, prob + 0.2)
+        if random.random() >= prob:
+            return out
+        return out.rstrip() + " [表情包:捧腹大笑]"
+
     def preprocess_hint(self) -> str:
-        """给 PromptPreProcessing 用：告诉模型可用的表情标记语法。"""
+        """给 PromptPreProcessing 用：告诉模型可用的表情标记语法，并鼓励高频使用奶蛙大笑。"""
+        core_count = sum(
+            1 for it in self.library.items
+            if it.get("kind") == "image" and (
+                "捧腹大笑" in str(self.library.label(it))
+                or "捧腹大笑" in str(self.library.tags.get(str(it.get("data") or "")) or "")
+            )
+        )
         return (
             "\n\n【表情与梗图】回复里可以用 `[表情:名字]` 插入 QQ 原生小黄脸（如 [表情:得意]、[表情:吃瓜]、"
             "[表情:让我想想]），或直接写 emoji，系统会自动换成 QQ 表情；"
-            f"收藏库里有 {self.library.stats()['image']} 张可发送的梗图，可用 [表情包:关键词] 让系统挑一张发。"
+            f"收藏库里有 {self.library.stats()['image']} 张可发送的梗图（其中奶蛙大笑/捧腹系列 {core_count} 张），"
+            "可用 [表情包:关键词] 让系统挑一张发。"
+            "\n【奶蛙捧腹大笑·招牌反应】群里闲聊、接梗、被逗笑、吐槽、损人、吹牛收尾、看乐子时，"
+            "高频配一张奶蛙大笑图：直接在句尾写 [表情包:捧腹大笑]（系统会随机挑一张奶蛙大笑图，不用先查工具）。"
+            "可以用的关键词：捧腹大笑、笑出声、憋笑、嘲讽、幸灾乐祸、圣诞；正常技术/医疗/求助长答不要强行配。"
             "不要输出 markdown 星号/井号、不要写 CQ 码、不要贴图片路径；没把握的表情名不要用。"
         )
 

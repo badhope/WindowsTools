@@ -15,6 +15,7 @@ def _make(cfg=None):
     host = FakeHost()
     plugin = BigRobotPersonaPlugin()
     plugin._legacy_config = {**DEFAULT_CFG, **(cfg or {})}
+    plugin.sync_config()
     host.attach(plugin)
     cmd = Persona()
     cmd.plugin = plugin
@@ -59,7 +60,7 @@ def test_status_and_list_and_show():
     assert "BigRobot Persona" in _run(cmd, "status")
     assert "BigRobot Persona" in _run(cmd, "")
     lst = _run(cmd, "list")
-    assert "zero｜零" in lst and "tech｜椋" in lst
+    assert "dazuiyu｜大嘴鱼" in lst and "zero｜零" in lst and "tech｜椋" in lst
     show = _run(cmd, "show", args=["tech"])
     assert "角色卡：椋（tech）" in show
     assert "没有这个角色" in _run(cmd, "show", args=["ghost"])

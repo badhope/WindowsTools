@@ -14,7 +14,7 @@ from langbot_plugin.api.definition.components.common.event_listener import Event
 from langbot_plugin.api.entities import events, context
 from langbot_plugin.api.entities.builtin.platform import message as platform_message
 
-from bigrobot_guard_core.guardrail import detect_injection, detect_output
+from bigrobot_guard_core.guardrail import detect_filter_leak, detect_hard_sensitive, detect_injection, detect_output
 from bigrobot_guard_core.loop_guard import containment
 from bigrobot_guard_core.throttle import send_delay
 
@@ -179,18 +179,27 @@ class DefaultEventListener(EventListener):
         if not text:
             text = _chain_text(getattr(ev, "message_chain", None))
         hit = detect_injection(text, plugin.extra_injection_patterns)
+        if hit:
+            reply = plugin.injection_reply
+            stat = "injection_blocked"
+        elif plugin.sensitive_guard_enabled:
+            hit = detect_hard_sensitive(text, plugin.extra_sensitive_patterns)
+            reply = plugin.sensitive_reply
+            stat = "sensitive_blocked"
+        else:
+            return
         if not hit:
             return
 
-        plugin.stats["injection_blocked"] = plugin.stats.get("injection_blocked", 0) + 1
+        plugin.stats[stat] = plugin.stats.get(stat, 0) + 1
         await event_context.reply(
             platform_message.MessageChain(
-                [platform_message.Plain(text=plugin.injection_reply)]
+                [platform_message.Plain(text=reply)]
             )
         )
         event_context.prevent_default()
         event_context.prevent_postorder()
-        logger.info("bigrobot-guard: injection blocked: %r", hit[:80])
+        logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
 
     # ------------------------------------------------------------------ 3) 输出护栏 + 拟人节流
 
@@ -204,11 +213,17 @@ class DefaultEventListener(EventListener):
         is_group = launcher_type == "group"
         chat_id = str(getattr(ev, "launcher_id", "") or "")
 
-        # 3.1 输出侧：拦住 system prompt / 密钥泄露，整条替换成安全话术
+        # 3.1 输出侧：拦住 system prompt / 密钥泄露 / 上游英文风控报错，整条替换成安全话术
         if plugin.output_guard_enabled and text:
             hit = detect_output(text, plugin.extra_output_patterns)
+            safe = plugin.output_guard_reply or "这个话题先聊到这吧。"
+            stat = "output_blocked"
+            if not hit:
+                hit = detect_filter_leak(text)
+                if hit:
+                    safe = plugin.filter_leak_reply or "刚信号抽了一下，你再说一遍？"
+                    stat = "filter_leak_blocked"
             if hit:
-                safe = plugin.output_guard_reply or "这个话题先聊到这吧。"
                 try:
                     ev.response_text = safe
                     ev.reply_message_chain = platform_message.MessageChain(
@@ -216,9 +231,9 @@ class DefaultEventListener(EventListener):
                     )
                 except Exception:
                     logger.exception("bigrobot-guard: failed to replace leaked reply")
-                plugin.stats["output_blocked"] = plugin.stats.get("output_blocked", 0) + 1
+                plugin.stats[stat] = plugin.stats.get(stat, 0) + 1
                 text = safe
-                logger.info("bigrobot-guard: output guard hit: %r", hit[:80])
+                logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
 
         # 3.2 拟人节流：群聊最小间隔 + 每小时上限 + 打字延迟
         if plugin.humanize_enabled and text:

@@ -23,7 +23,7 @@ if _PLUGIN_ROOT not in sys.path:
 
 from langbot_plugin.api.definition.plugin import BasePlugin
 
-from bigrobot_guard_core.guardrail import compile_extra
+from bigrobot_guard_core.guardrail import compile_extra, detect_filter_leak, detect_hard_sensitive
 from bigrobot_guard_core.loop_guard import LoopGuard, reason_label
 from bigrobot_guard_core.throttle import (
     DEFAULT_DELAY_CAP,
@@ -39,6 +39,8 @@ STATE_KEY = "bigrobot_guard_state_v1"
 
 DEFAULT_INJECTION_REPLY = "这个话题就到此为止吧。有别的想聊的，随时开口。"
 DEFAULT_OUTPUT_GUARD_REPLY = "这个话题先聊到这吧。"
+DEFAULT_SENSITIVE_REPLY = "这话题不在今天的发布会议程里，跳过。换点能聊的，聊吃的、聊技术、聊乐子都行。"
+DEFAULT_FILTER_LEAK_REPLY = "刚信号抽了一下，你再说一遍？"
 
 
 def _as_bool(value, default: bool) -> bool:
@@ -97,6 +99,8 @@ class BigRobotGuardPlugin(BasePlugin):
             "loop_muted": 0,
             "injection_blocked": 0,
             "output_blocked": 0,
+            "sensitive_blocked": 0,
+            "filter_leak_blocked": 0,
             "hourly_cap_dropped": 0,
         }
         self._state_loaded = False
@@ -112,6 +116,10 @@ class BigRobotGuardPlugin(BasePlugin):
         self.injection_reply = DEFAULT_INJECTION_REPLY
         self.output_guard_enabled = True
         self.output_guard_reply = DEFAULT_OUTPUT_GUARD_REPLY
+        self.sensitive_guard_enabled = True
+        self.sensitive_reply = DEFAULT_SENSITIVE_REPLY
+        self.filter_leak_reply = DEFAULT_FILTER_LEAK_REPLY
+        self.extra_sensitive_patterns: list[re.Pattern] = []
         self.extra_injection_patterns: list[re.Pattern] = []
         self.extra_output_patterns: list[re.Pattern] = []
 
@@ -142,6 +150,12 @@ class BigRobotGuardPlugin(BasePlugin):
         self.injection_reply = str(cfg.get("injection_reply") or DEFAULT_INJECTION_REPLY)
         self.output_guard_enabled = _as_bool(cfg.get("output_guard_enabled"), True)
         self.output_guard_reply = str(cfg.get("output_guard_reply") or DEFAULT_OUTPUT_GUARD_REPLY)
+        self.sensitive_guard_enabled = _as_bool(cfg.get("sensitive_guard_enabled"), True)
+        self.sensitive_reply = str(cfg.get("sensitive_reply") or DEFAULT_SENSITIVE_REPLY)
+        self.filter_leak_reply = str(cfg.get("filter_leak_reply") or DEFAULT_FILTER_LEAK_REPLY)
+        self.extra_sensitive_patterns = compile_extra(
+            str(cfg.get("extra_sensitive_patterns") or "").splitlines()
+        )
 
         self.extra_injection_patterns = compile_extra(
             str(cfg.get("extra_injection_patterns") or "").splitlines()
@@ -259,5 +273,7 @@ class BigRobotGuardPlugin(BasePlugin):
             "loop_muted": 0,
             "injection_blocked": 0,
             "output_blocked": 0,
+            "sensitive_blocked": 0,
+            "filter_leak_blocked": 0,
             "hourly_cap_dropped": 0,
         }

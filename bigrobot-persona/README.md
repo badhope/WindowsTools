@@ -2,11 +2,11 @@
 
 从 BigRobot（badhope/bigrobot）的 `core/character.py`、`core/character_guard.py`、`core/quality.py`、
 `core/ensemble.py`、`core/personas.py`、`core/persona_caps.py` 以及 `scripts/persona_*.py`、`scripts/character_harness.py`
-移植的 LangBot 插件（v0.0.1，插件名 `badhope/bigrobot-persona`）。
+移植的 LangBot 插件（v0.0.6，插件名 `badhope/bigrobot-persona`）。
 
 装一个包，同时拿到三样东西：
 
-1. **15 张角色卡**（`bigrobot_persona_core/data/characters/*.json` 原样搬过来）渲染成系统提示词，在
+1. **16 张角色卡**（`bigrobot_persona_core/data/characters/*.json` 原样搬过来）渲染成系统提示词，在
    `PromptPreProcessing` 注入 Chat 管线；支持全局切换与单会话覆盖。
 2. **输出质量闸门**：每条回复发出前跑确定性规则（自称 AI、把能力说死、内部 JSON 泄漏、客服腔、markdown、
    emoji、超长、骂人、医疗越界、危机先列步骤、拿事故开玩笑、只喊口号、复读、半截话…）再叠加角色守卫
@@ -18,19 +18,19 @@
 ## 安装
 
 ```bash
-lbp install dist/badhope-bigrobot-persona-0.0.1.lbpkg
+lbp install dist/badhope-bigrobot-persona-0.0.6.lbpkg
 ```
 
 装完到 LangBot 插件配置里确认三件事：
 
 - 权限已授予：`storage.plugin`（保存当前角色、统计）、`models.read`（自动发现模型 UUID）、
   `models.invoke`（重写调用模型）；
-- `default_persona` 选一个角色 id（默认 `zero`），或先保持默认，进群后用 `/persona use <id>` 切；
+- `default_persona` 选一个角色 id（默认 `dazuiyu` 大嘴鱼），或先保持默认，进群后用 `/persona use <id>` 切；
 - `gate_mode` 先用 `audit` 跑一天看 `/persona stats`，再按需要切 `rewrite` / `ensemble`。
 
 ## 角色卡
 
-15 张卡：`zero` 零（默认）、`secretary` 白、`minimal` 剪、`presale` 岚、`tech` 椋、`analyst` 数、
+16 张卡：`dazuiyu` 大嘴鱼（默认，群聊老哥）、`zero` 零、`secretary` 白、`minimal` 剪、`presale` 岚、`tech` 椋、`analyst` 数、
 `researcher` 砚、`socratic` 问、`study-coach` 岸、`interview-coach` 影、`creative` 栗、`copywriter` 棠、
 `schedule` 时、`companion` 澜、`warm` 满。
 
@@ -46,7 +46,7 @@ lbp install dist/badhope-bigrobot-persona-0.0.1.lbpkg
 |---|---|---|---|
 | `inject_enabled` | boolean | `true` | 是否在 `PromptPreProcessing` 注入角色卡；关闭后切换角色与质量闸门仍可用 |
 | `inject_mode` | string | `append` | `append`：追加到最后一条文本 system 消息末尾（没有就插一条）；`replace`：用角色卡渲染稿覆盖最后一条 system 消息 |
-| `default_persona` | string | `zero` | 未用 `/persona use` 切换时的角色 id；填了不存在的 id 会退回 `zero` |
+| `default_persona` | string | `dazuiyu` | 未用 `/persona use` 切换时的角色 id；填了不存在的 id 会退回 `dazuiyu` |
 | `gate_mode` | string | `rewrite` | `off` 关闭 / `audit` 只体检记统计不改回复 / `rewrite` 命中时调宿主模型重写或重答一次 / `ensemble` 改写与重答并行、按规则分择优 |
 | `model_uuid` | string | `''` | 重写使用的 LLM 模型 UUID；留空自动取宿主返回的第一个模型（需要 `models.read`） |
 | `rewrite_timeout_s` | float | `30` | 单次 `invoke_llm` 超时（5–120 秒）；超时/失败保留原回复 |
@@ -104,7 +104,7 @@ lbp install dist/badhope-bigrobot-persona-0.0.1.lbpkg
 | 子命令 | 别名 | 作用 |
 |---|---|---|
 | `/persona` / `status` | `s` | 状态：注入开关、当前角色、闸门模式、模型、累计统计、最近 5 条体检 |
-| `/persona list` | `ls` | 列出 15 张角色卡（id｜名字｜分类｜温度｜卖点，标出当前） |
+| `/persona list` | `ls` | 列出 16 张角色卡（id｜名字｜分类｜温度｜卖点，标出当前） |
 | `/persona show <id>` | | 角色卡结构与渲染预览 |
 | `/persona use <id>` | `u` | 全局切换角色 |
 | `/persona use <id> here` | | 只对当前会话生效（`here` 也可写 `本群`/`当前`） |
@@ -151,13 +151,13 @@ export OPENAI_MODEL=your-model
 输出统一写到 `--out`（默认 `bigrobot-persona/out/`）：`persona_eval_<ts>.json/.md`、`persona_multiturn_<ts>.json/.md`、
 `persona_stress_<ts>.json/.md`、`eval_cache.jsonl`。
 
-`python eval/character_harness.py` 当前仓库内的运行结果：15 张角色卡 / 15 个预设，错误 0、警告 0、`[OK] 全部通过`。
+`python eval/character_harness.py` 当前仓库内的运行结果：16 张角色卡 / 16 个预设，错误 0、警告 0、`[OK] 全部通过`。
 
 ## 测试
 
 ```bash
 python -m pytest tests -q      # 92 passed
-lbp build                      # → dist/badhope-bigrobot-persona-0.0.1.lbpkg
+lbp build                      # → dist/badhope-bigrobot-persona-0.0.6.lbpkg
 ```
 
 测试覆盖：角色卡加载/渲染/反查/坏文件容错、角色守卫四类判据、`quality.critique` 全部规则码、

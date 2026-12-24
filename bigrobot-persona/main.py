@@ -123,7 +123,7 @@ class BigRobotPersonaPlugin(BasePlugin):
         # 配置派生值
         self.inject_enabled = True
         self.inject_mode = "append"
-        self.default_persona = "zero"
+        self.default_persona = "dazuiyu"
         self.gate_mode = "rewrite"
         self.model_uuid = ""
         self.rewrite_timeout_s = 30.0
@@ -138,8 +138,8 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.inject_enabled = _as_bool(cfg.get("inject_enabled"), True)
         mode = str(cfg.get("inject_mode") or "append").strip().lower()
         self.inject_mode = "replace" if mode == "replace" else "append"
-        default_id = str(cfg.get("default_persona") or "zero").strip()
-        self.default_persona = default_id if default_id in self.cards else "zero"
+        default_id = str(cfg.get("default_persona") or "dazuiyu").strip()
+        self.default_persona = default_id if default_id in self.cards else "dazuiyu"
         gm = str(cfg.get("gate_mode") or "rewrite").strip().lower()
         self.gate_mode = gm if gm in VALID_MODES else "rewrite"
         self.model_uuid = str(cfg.get("model_uuid") or "").strip()

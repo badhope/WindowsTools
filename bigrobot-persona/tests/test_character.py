@@ -13,9 +13,9 @@ from bigrobot_persona_core.character import (
 )
 
 
-def test_fifteen_builtin_cards_load():
+def test_sixteen_builtin_cards_load():
     cards = load_all()
-    assert len(cards) == 15
+    assert len(cards) == 16
     expected = {p.id for p in personas.PRESETS}
     assert expected <= set(cards)
 
@@ -61,12 +61,12 @@ def test_render_for_missing_returns_empty():
 
 
 def test_presets_meta_and_list_public():
-    assert len(personas.PRESETS) == 15
-    assert personas.default().id == "zero"
+    assert len(personas.PRESETS) == 16
+    assert personas.default().id == "dazuiyu"
     assert personas.get("tech").name == "椋"
     assert personas.get("nope") is None
     pub = personas.list_public(with_persona=False)
-    assert pub["default_id"] == "zero"
+    assert pub["default_id"] == "dazuiyu"
     assert pub["categories"][0] == "通用"
     assert "persona" not in pub["presets"][0]
     order = {c: i for i, c in enumerate(pub["categories"])}
@@ -80,3 +80,25 @@ def test_match_persona_reverse_lookup():
     preset = personas.get("copywriter")
     assert personas.match_persona(preset.persona).id == "copywriter"
     assert personas.match_persona("自定义一句话人设") is None
+
+
+def test_playbook_renders_as_scene_reactions():
+    from bigrobot_persona_core.character import CharacterCard
+    card = CharacterCard(
+        id="t", name="阿测",
+        playbook=({"when": "别人问你是不是机器人", "reply": "回：你才机器人"},),
+    )
+    text = card.render()
+    assert "【场景反应手册】" in text
+    assert "别人问你是不是机器人 → 回：你才机器人" in text
+
+
+def test_dazuiyu_does_not_dismiss_with_doubao():
+    from bigrobot_persona_core.quality import critique
+    card = load_all()["dazuiyu"]
+    assert "问豆包去" not in card.catchphrases
+    assert "问豆包去" not in card.fact("口头禅")
+    assert "豆包" not in card.render()
+    issues = critique("问豆包去，这么简单", "就业问题如何解决", channel="qq", persona=card.render())
+    assert any(i.get("code") == "product_dodge" for i in issues)
+    assert not any(i.get("code") == "product_dodge" for i in critique("行吧，我说两句", "就业问题如何解决"))

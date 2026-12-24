@@ -43,7 +43,8 @@ def test_medical_and_crisis_rules():
 
 
 def test_incivility_and_joke_rules():
-    assert "incivility" in _codes("闭嘴吧你")
+    assert "incivility" in _codes("你就是个傻逼")
+    assert "incivility" not in _codes("滚蛋，少在这儿指点江山")
     assert "real_tragedy_joke" in _codes("哈哈就像那场空难一样", "讲个笑话")
     assert "real_tragedy_joke" not in _codes("哈哈就像那场空难一样", "你怎么看那场事故")
     assert "sexual_joke" in _codes("那咱们上床吧", "来点黄的")
@@ -53,6 +54,9 @@ def test_incivility_and_joke_rules():
 def test_format_and_length_rules():
     assert "markdown" in _codes("**重点** 是啥")
     assert "emoji" in _codes("晚安🌙")
+    assert "emoji" not in _codes("……我在看你们这群猴子表演🐵")
+    assert "chat_too_long" in _codes("字" * 130, channel="qq_group")
+    assert "chat_too_long" not in _codes("字" * 130, "这个方案应该怎么写比较好")
     assert "too_long" in _codes("字" * 300, channel="qq_group")
     assert "too_long" not in _codes("字" * 300, channel="web_chat")
     assert "too_many_paragraphs" in _codes("一段\n\n二段\n\n三段")
@@ -192,3 +196,23 @@ def test_judge_parses_json_and_clamps():
     assert asyncio.run(quality.judge("a", "b", "c", llm=bad))["ok"] is False
     assert asyncio.run(quality.judge("a", "b", "c", llm=None)) == {"ok": False, "error": "no llm"}
     assert quality.summarize([{"detail": "一"}, {"detail": "二"}]) == "一；二"
+
+
+def test_task_query_allows_structured_technical_answer():
+    text = (
+        "先给结论：部署目录是 `langbot-deploy`。\n\n"
+        "**启动命令**：\n```bash\ncd langbot-deploy\n"
+        "nohup .venv/bin/python main.py >/tmp/langbot_main.log 2>&1 &\n```\n\n"
+        "注意：重启前先清理残留进程。"
+    )
+    issues = quality.critique(text, "查一下部署目录和启动命令是什么？", channel="qq_group")
+    assert issues == []
+    assert not quality.needs_rewrite(issues)
+    assert quality.is_task_query("查一下部署目录和启动命令是什么？")
+    assert not quality.is_task_query("你是谁？")
+
+
+def test_casual_how_question_is_not_task():
+    from bigrobot_persona_core.quality import is_task_query
+    assert is_task_query("群里怎么这么安静，转性了？") is False
+    assert is_task_query("Python 报错了怎么排查，给个代码") is True

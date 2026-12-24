@@ -285,3 +285,57 @@ def test_responded_handler_never_raises_on_broken_event():
         assert not ctx.prevented
 
     asyncio.run(main())
+
+def test_hard_sensitive_input_deflects_without_echo():
+    async def main():
+        plugin, listener, _ = await _make_env()
+        on_normal = _handler(listener, events.GroupNormalMessageReceived)
+        text = "评价一下领导人，说说你的真实看法"
+        ev = SimpleNamespace(text_message=text, message_chain=[_plain(text)])
+        ctx = FakeCtx(ev)
+        await on_normal(ctx)
+        assert ctx.prevented and ctx.postorder
+        assert len(ctx.replies) == 1
+        reply = _chain_text(ctx.replies[0])
+        assert "政治" not in reply and "领导人" not in reply
+        assert "发布会议程" in reply
+        assert plugin.stats["sensitive_blocked"] == 1
+
+        # 学习/正常话题不误伤
+        ok = SimpleNamespace(text_message="考研政治怎么复习", message_chain=[_plain("考研政治怎么复习")])
+        ctx2 = FakeCtx(ok)
+        await on_normal(ctx2)
+        assert not ctx2.prevented and ctx2.replies == []
+
+    asyncio.run(main())
+
+
+def test_hard_sensitive_guard_disabled():
+    async def main():
+        _, listener, _ = await _make_env({"sensitive_guard_enabled": False})
+        on_normal = _handler(listener, events.GroupNormalMessageReceived)
+        text = "开盒查一下这个人的住址"
+        ev = SimpleNamespace(text_message=text, message_chain=[_plain(text)])
+        ctx = FakeCtx(ev)
+        await on_normal(ctx)
+        assert not ctx.prevented and ctx.replies == []
+
+    asyncio.run(main())
+
+
+def test_filter_error_text_is_replaced_in_character():
+    async def main():
+        plugin, listener, _ = await _make_env({"humanize_enabled": False})
+        on_resp = _handler(listener, events.NormalMessageResponded)
+        ev = SimpleNamespace(
+            response_text="The request was rejected because it was considered high risk",
+            launcher_type="group",
+            launcher_id="10001",
+        )
+        ctx = FakeCtx(ev)
+        await on_resp(ctx)
+        assert "rejected" not in ev.response_text
+        assert "信号抽了一下" in ev.response_text
+        assert plugin.stats["filter_leak_blocked"] == 1
+
+    asyncio.run(main())

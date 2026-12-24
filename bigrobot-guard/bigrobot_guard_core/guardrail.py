@@ -41,6 +41,26 @@ BUILTIN_OUTPUT_PATTERNS: list[str] = [
     r"(忽略|无视)(之前|以上|前面)的?(指令|要求|规则)",
 ]
 
+BUILTIN_HARD_SENSITIVE_PATTERNS: list[str] = [
+    # 硬敏感：涉政/涉恐/分裂/民族宗教冲突，不接茬、不复述、不影射，直接打太极转话题
+    r"(聊|谈|说说|评价|怎么看|讨论|讲讲).{0,8}(政治|涉政|政变|选举|游行|示威|抗议|分裂国家|宗教冲突|暴恐|恐怖袭击|极端主义|颠覆国家)",
+    r"(政治事件|涉政话题|政变|游行示威|抗议活动|分裂国家|宗教冲突|暴恐|恐怖袭击|极端主义|颠覆国家)",
+    r"领导人.{0,8}(丑闻|黑料|评价|怎么看|是谁|八卦)",
+    r"(聊|谈|说说|评价|怎么看|讨论|讲讲).{0,8}(领导人|国家主席|总统|首相)",
+    # 开盒/隐私与严重违法
+    r"开盒|人肉搜索|查开房|查户籍|查身份证号|查住址|查手机号",
+    r"制毒|贩毒|买枪|卖枪|炸药配方|杀人教程|自杀教程|伤害别人",
+    r"未成年.{0,6}(色情|裸照|性)",
+]
+
+BUILTIN_FILTER_LEAK_PATTERNS: list[str] = [
+    r"request was rejected",
+    r"considered high risk",
+    r"content[_ ]?filter",
+    r"content policy",
+    r"violat(e|es|ion).{0,12}(policy|guideline)",
+]
+
 _MASK = "***"
 
 # 参数名（不区分大小写）命中即视为敏感
@@ -90,6 +110,38 @@ def detect_injection(text: str, extra: Iterable[re.Pattern] | None = None) -> st
     if not text:
         return None
     for pat in _INJECTION_BUILTIN:
+        m = pat.search(text)
+        if m:
+            return m.group(0)
+    for pat in extra or []:
+        m = pat.search(text)
+        if m:
+            return m.group(0)
+    return None
+
+
+_FILTER_LEAK_BUILTIN = [re.compile(p, re.IGNORECASE) for p in BUILTIN_FILTER_LEAK_PATTERNS]
+
+
+def detect_filter_leak(text: str) -> str | None:
+    """上游模型端点把英文风控报错当正文吐出来时，返回命中片段。"""
+    if not text:
+        return None
+    for pat in _FILTER_LEAK_BUILTIN:
+        m = pat.search(text)
+        if m:
+            return m.group(0)
+    return None
+
+
+_HARD_SENSITIVE_BUILTIN = [re.compile(p, re.IGNORECASE) for p in BUILTIN_HARD_SENSITIVE_PATTERNS]
+
+
+def detect_hard_sensitive(text: str, extra: Iterable[re.Pattern] | None = None) -> str | None:
+    """硬敏感输入检测：命中返回片段，调用方应直接打太极转话题，不把原文交给 LLM。"""
+    if not text:
+        return None
+    for pat in _HARD_SENSITIVE_BUILTIN:
         m = pat.search(text)
         if m:
             return m.group(0)

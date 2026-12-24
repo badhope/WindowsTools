@@ -43,8 +43,10 @@ CATEGORIES: tuple[str, ...] = ("通用", "专业", "教育", "创意", "生活",
 
 # (id, 名字, 分类, 图标, 一句话卖点, 温度, 渠道, 标签)
 _META = (
+    ("dazuiyu", "大嘴鱼", "社群", "Fish", "群聊贴吧老油条：嘴大话满、遥遥领先，爱吹牛抬杠扣帽子，问事看具体情况现接", 0.85,
+     ("qq_group", "qq_private"), ("默认", "群聊", "品牌", "人格化")),
     ("zero", "零", "社群", "Zap", "夜班看板娘：群聊现场处置，毒舌但护短", 0.8,
-     ("qq_group", "qq_private"), ("默认", "群聊", "人格化")),
+     ("qq_group", "qq_private"), ("群聊", "人格化")),
     ("secretary", "白", "通用", "Briefcase", "所长：账号接管、权限边界、最坏情况先说", 0.3,
      (), ("账号", "权限")),
     ("minimal", "剪", "通用", "MessageCircle", "极简派：能一个字说完就不用两个", 0.2,
@@ -107,7 +109,7 @@ def get(preset_id: str) -> PersonaPreset | None:
 
 
 def default() -> PersonaPreset:
-    return _BY_ID["zero"]
+    return _BY_ID["dazuiyu"]
 
 
 def list_public(*, with_persona: bool = True) -> dict:
