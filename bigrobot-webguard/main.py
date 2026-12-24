@@ -24,6 +24,7 @@ from bigrobot_webguard_core.fetcher import (
     MAX_CHARS,
     MIN_CHARS,
     safe_fetch,
+    search_web,
 )
 from bigrobot_webguard_core.url_guard import MAX_BYTES, MAX_REDIRECTS
 
@@ -62,6 +63,8 @@ class BigRobotWebguardPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
         self.tool_enabled = True
+        self.search_enabled = True
+        self.search_results = 5
         self.max_chars = 2000
         self.max_bytes = MAX_BYTES
         self.max_redirects = MAX_REDIRECTS
@@ -73,6 +76,8 @@ class BigRobotWebguardPlugin(BasePlugin):
     def sync_config(self) -> None:
         cfg = self.get_config() or {}
         self.tool_enabled = _as_bool(cfg.get("tool_enabled"), True)
+        self.search_enabled = _as_bool(cfg.get("search_enabled"), True)
+        self.search_results = _as_int(cfg.get("search_results"), 5, 3, 8)
         self.max_chars = _as_int(cfg.get("max_chars"), 2000, MIN_CHARS, MAX_CHARS)
         self.max_bytes = _as_int(cfg.get("max_bytes"), MAX_BYTES, 10_000, 5_000_000)
         self.max_redirects = _as_int(cfg.get("max_redirects"), MAX_REDIRECTS, 0, 5)
@@ -98,10 +103,20 @@ class BigRobotWebguardPlugin(BasePlugin):
         )
         return json.dumps(result, ensure_ascii=False, default=str)
 
+    async def run_search(self, query: str, limit=None) -> str:
+        """联网搜索入口：返回 JSON 字符串。"""
+        await self.ensure_ready()
+        if not self.search_enabled:
+            return json.dumps({"ok": False, "error": "联网搜索已在插件配置中关闭"}, ensure_ascii=False)
+        n = self.search_results if limit in (None, "") else _as_int(limit, self.search_results, 3, 8)
+        result = await search_web(str(query or ""), limit=n, timeout_s=self.timeout_s)
+        return json.dumps(result, ensure_ascii=False, default=str)
+
     def status_text(self) -> str:
         return "\n".join([
-            "网页安全抓取（BigRobot WebGuard）状态",
-            f"· 工具入口：{'开' if self.tool_enabled else '关'}",
+            "网页安全抓取与联网搜索（BigRobot WebGuard）状态",
+            f"· 抓取工具：{'开' if self.tool_enabled else '关'}；联网搜索：{'开' if self.search_enabled else '关'}"
+            f"（每次 {self.search_results} 条）",
             f"· 单次最多返回 {self.max_chars} 字；响应体上限 {self.max_bytes / 1_000_000:.1f} MB；"
             f"最多 {self.max_redirects} 跳重定向；超时 {self.timeout_s:g}s",
             "· 防护：仅 http/https 公网地址（逐个 IP 校验）、云元数据地址拉黑、重定向逐跳复查、只抓文本类内容",

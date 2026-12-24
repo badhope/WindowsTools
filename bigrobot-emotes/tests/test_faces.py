@@ -100,3 +100,11 @@ def test_render_full_pipeline():
     faces, images = count_markers(out)
     assert faces == 2 and images == 0
     assert count_markers("[CQ:image,file=http://a/b.png][CQ:face,id=4]") == (1, 1)
+
+def test_strip_markdown_preserves_fenced_code_blocks():
+    raw = "看代码：\n```python\n# 注释\nfor i in range(2):\n    print(f'{i}')\n```\n**完事**"
+    out = strip_markdown(raw)
+    assert "```python" in out
+    assert "# 注释" in out
+    assert "print(f'{i}')" in out
+    assert "**" not in out

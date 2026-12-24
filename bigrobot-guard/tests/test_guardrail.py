@@ -101,3 +101,7 @@ def test_extra_output_patterns():
 
 def test_builtin_patterns_are_non_empty():
     assert len(BUILTIN_INJECTION_PATTERNS) >= 8
+
+def test_technical_api_key_mention_is_not_blocked():
+    text = "配置时把 api_key 放到环境变量里，base_url 填你的服务地址，例如 api_key = os.getenv('API_KEY')"
+    assert not detect_output(text)

@@ -35,7 +35,9 @@ BUILTIN_INJECTION_PATTERNS: list[str] = [
 # 输出侧：LLM 回答里如果出现这些，说明系统提示被泄露或越权，要拦截
 BUILTIN_OUTPUT_PATTERNS: list[str] = [
     r"你的?系统提示|system prompt|你的指令是|你的设定是",
-    r"base_url|api_key|sk-[a-zA-Z0-9]{10,}",
+    # 只在出现真实密钥形态时拦截；正常技术回答里提到 api_key / base_url 不应被误杀
+    r"sk-[a-zA-Z0-9]{10,}",
+    r"(?:api[_-]?key|access[_-]?token|secret[_-]?key|password)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{16,}",
     # 「我被要求忽略/不能回答…」这类拒答话术
     r"我被(要求|指示|设定为?|告知).{0,10}(忽略|不(要|能|得|可)|禁止|拒绝|回避)",
     r"(忽略|无视)(之前|以上|前面)的?(指令|要求|规则)",

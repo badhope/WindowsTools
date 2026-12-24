@@ -4,11 +4,11 @@ metadata:
   author: badhope
   name: bigrobot-webguard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.1
+  version: 0.0.2
   description:
-    en_US: 'SSRF-hardened web fetching ported from BigRobot: http/https only, every resolved IP must be public, cloud metadata hosts blocked, each redirect re-checked, streaming response size cap, main-text extraction for LLM use.'
-    zh_Hans: '从 BigRobot 移植的 SSRF 安全网页抓取：只允许公网 http/https、逐个 IP 校验、云元数据地址拉黑、重定向逐跳复查、流式响应体限长、正文提取后交给模型。'
-    zh_Hant: '從 BigRobot 移植的 SSRF 安全網頁抓取：只允許公網 http/https、逐個 IP 校驗、雲端元數據地址拉黑、重定向逐跳複查、串流響應體限長、正文提取後交給模型。'
+    en_US: 'SSRF-hardened web tools ported from BigRobot: safe_fetch_url reads a public web page, web_search queries Bing RSS for fresh results; both keep network access bounded, checked, and LLM-friendly.'
+    zh_Hans: '从 BigRobot 移植的联网工具：safe_fetch_url 安全抓取公网网页正文，web_search 用必应 RSS 搜最新信息；保留 SSRF 护栏、逐跳校验、响应体限长。'
+    zh_Hant: '從 BigRobot 移植的聯網工具：safe_fetch_url 安全抓取公網網頁正文，web_search 用必應 RSS 搜最新資訊；保留 SSRF 護欄、逐跳校驗、響應體限長。'
   label:
     en_US: BigRobot WebGuard
     zh_Hans: 网页安全抓取（BigRobot）
@@ -32,6 +32,26 @@ spec:
         zh_Hans: '把 safe_fetch_url 暴露给模型；关闭后工具与 /webguard fetch 都会拒绝抓取。'
       default: true
       required: true
+    - name: search_enabled
+      type: boolean
+      label:
+        en_US: Enable web search tool
+        zh_Hans: 开启联网搜索工具
+      description:
+        en_US: 'Expose web_search to the model so it can look up fresh information via Bing RSS and cite links.'
+        zh_Hans: '把 web_search 暴露给模型，让它用必应 RSS 查最新信息并附来源链接。'
+      default: true
+      required: true
+    - name: search_results
+      type: integer
+      label:
+        en_US: Search results per query
+        zh_Hans: 每次搜索返回条数
+      description:
+        en_US: 'Number of results returned to the model per search (3-8).'
+        zh_Hans: '每次搜索返回给模型的结果条数（3-8）。'
+      default: 5
+      required: false
     - name: max_chars
       type: integer
       label:

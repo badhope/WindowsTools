@@ -57,11 +57,23 @@ _MD_PATTERNS: list[tuple[re.Pattern, str]] = [
 ]
 
 
+_FENCE_RE = re.compile(r"```.*?```", re.S)
+
+
 def strip_markdown(text: str) -> str:
-    """剥掉 markdown 格式符号（QQ 纯文本环境），保留纯内容。"""
+    """剥掉 markdown 格式符号（QQ 纯文本环境），代码块原样保留（别把代码洗坏）。"""
     out = text or ""
+    blocks: list[str] = []
+
+    def _stash(m: re.Match) -> str:
+        blocks.append(m.group(0))
+        return f"\ue010{len(blocks) - 1}\ue011"
+
+    out = _FENCE_RE.sub(_stash, out)
     for pat, rep in _MD_PATTERNS:
         out = pat.sub(rep, out)
+    for i, block in enumerate(blocks):
+        out = out.replace(f"\ue010{i}\ue011", block)
     return out
 
 

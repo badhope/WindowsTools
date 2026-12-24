@@ -9,9 +9,10 @@ from __future__ import annotations
 import html as _html
 import os
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from typing import Callable, Optional
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 import httpx
 
@@ -241,3 +242,63 @@ async def safe_fetch(
         redirects=redirects,
         content_type=content_type,
     )
+
+async def search_web(
+    query: str,
+    *,
+    limit: int = 5,
+    timeout_s: float = 15.0,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+) -> dict:
+    """用必应 RSS 搜索结果做轻量联网搜索，返回标题/链接/摘要。"""
+    q = (query or "").strip()
+    if not q:
+        return {"ok": False, "query": "", "engine": "bing-rss", "results": [], "error": "搜索词为空"}
+    try:
+        n = max(3, min(8, int(limit)))
+    except (TypeError, ValueError):
+        n = 5
+    url = "https://www.bing.com/search?" + urlencode(
+        {"format": "rss", "q": q[:200], "setlang": "zh-hans", "mkt": "zh-CN"}
+    )
+    try:
+        url_guard.check_url(url)
+    except UnsafeUrl as exc:
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": str(exc)}
+    timeout = httpx.Timeout(max(3.0, min(float(timeout_s), 30.0)))
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            verify=_verify_option(),
+            follow_redirects=True,
+            headers=_HEADERS,
+            transport=transport,
+        ) as client:
+            resp = await client.get(url)
+        if resp.status_code >= 400:
+            return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                    "error": f"搜索服务返回 HTTP {resp.status_code}"}
+        root = ET.fromstring(resp.content)
+        out = []
+        for item in root.findall("./channel/item"):
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            desc = _html_to_text(item.findtext("description") or "")
+            if not title or not link:
+                continue
+            if len(desc) > 320:
+                desc = desc[:320].rstrip() + "…"
+            out.append({"title": title[:180], "url": link, "snippet": desc})
+            if len(out) >= n:
+                break
+        return {"ok": True, "query": q, "engine": "bing-rss", "count": len(out), "results": out}
+    except httpx.TimeoutException:
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": "搜索超时"}
+    except ET.ParseError:
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": "搜索结果解析失败"}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                "error": f"搜索请求失败（{type(exc).__name__}）"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                "error": f"搜索出错（{type(exc).__name__}: {exc}）"[:200]}

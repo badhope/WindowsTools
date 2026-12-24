@@ -121,3 +121,12 @@ def test_parse_cq_handles_empty_and_invalid():
 def test_render_to_cq_orders_emoji_before_faces():
     cq = render_to_cq("😎 酷[表情:酷]")
     assert cq.count("[CQ:face,id=16]") == 2
+
+def test_code_fence_is_preserved_and_not_split():
+    raw = "看这个：\n```python\nfor i in range(3):\n    print(i)\n```"
+    chains = build_chains(raw, split=True, max_chunk=20, max_parts=3)
+    assert len(chains) == 1
+    text = chain_text(chains[0])
+    assert "```python" in text
+    assert "for i in range(3):" in text
+    assert "print(i)" in text

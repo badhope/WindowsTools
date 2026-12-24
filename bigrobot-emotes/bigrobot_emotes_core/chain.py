@@ -85,7 +85,7 @@ def build_chains(
     cq = render_to_cq(text, lib)
     if not cq.strip():
         return []
-    if split:
+    if split and "```" not in (text or ""):
         parts = split_with_markers(cq, max_chunk=max_chunk, max_parts=max_parts)
     else:
         parts = [cq]
