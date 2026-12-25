@@ -200,6 +200,22 @@ def test_trivial_run_broken_by_real_message():
     assert not _turn(g, c, "。", gap=40).muted, "被正常消息打断后重新计数"
 
 
+def test_empty_image_only_text_is_not_trivial():
+    """纯图片/引用无正文的消息不算极短消息，也不能凑成极短连击。"""
+    c = Clock()
+    g = _guard(c)
+    def inspect(text, gap=40):
+        c.tick(gap)
+        return g.inspect(channel="qq_group", chat_id="1", peer_id="bot2", text=text, name="路人", is_group=True)
+    assert not inspect("。").muted
+    assert not inspect("。").muted
+    assert not inspect("").muted, "图片/引用无正文不是第三条极短消息"
+    assert not inspect("").muted
+    assert not inspect("。").muted, "空正文后连击计数已重置"
+    assert not inspect("。").muted
+    assert inspect("。").muted, "重置后第三句单字才触发极短连击"
+
+
 def test_bot_nickname_alone_is_not_enough_but_repeat_is():
     """昵称带 bot 且连续搭话三轮才静音（只凭昵称会误杀叫 bot 的真人）。"""
     c = Clock()

@@ -528,3 +528,43 @@ def test_busy_guard_pending_notice_and_timeout_fallback():
         assert not plugin.is_busy(True, "10001")
 
     asyncio.run(main())
+
+def _at(target):
+    return SimpleNamespace(type="At", target=target)
+
+
+def _image():
+    return SimpleNamespace(type="Image", url="https://example.invalid/1.png")
+
+
+def test_group_image_only_does_not_false_mute_human():
+    """真人连发图片/只 @ 带图：不能被极短连击误静默，也不能因此拦掉下一次 @。"""
+    async def main():
+        plugin, listener, _ = await _make_env({"self_qq_id": "99999"})
+        on_msg = _handler(listener, events.GroupMessageReceived)
+
+        # 没 @ 我们、没引用的纯图片群聊：不应进入对刷状态机，更不能静默人。
+        for _ in range(4):
+            ev = SimpleNamespace(
+                sender_id="20002",
+                launcher_id="10001",
+                message_chain=[_image()],
+            )
+            ctx = FakeCtx(ev)
+            await on_msg(ctx)
+            assert not ctx.prevented
+        assert plugin.loop_guard.mutes() == []
+
+        # 连续三次 @我们 带图，没有文字：不是极短连击，全部放行。
+        for _ in range(3):
+            ev = SimpleNamespace(
+                sender_id="20002",
+                launcher_id="10001",
+                message_chain=[_at("99999"), _image()],
+            )
+            ctx = FakeCtx(ev)
+            await on_msg(ctx)
+            assert not ctx.prevented
+        assert plugin.loop_guard.mutes() == []
+
+    asyncio.run(main())

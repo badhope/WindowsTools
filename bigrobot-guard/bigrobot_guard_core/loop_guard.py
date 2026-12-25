@@ -250,7 +250,12 @@ class LoopGuard:
 
         # 极短消息连击：两个 bot 对刷到词穷时全靠「。」「……」拖着不散场。
         # 只数「连续」的：真人偶尔发个「嗯」不该被记。
-        st.trivial = st.trivial + 1 if is_trivial(body) else 0
+        # 纯图片/表情/只有 @ 和引用、没有 Plain 正文的消息不算极短消息，
+        # 也不能延续连击（否则群里连发几张图就会被误静默）。
+        if body:
+            st.trivial = st.trivial + 1 if is_trivial(body) else 0
+        else:
+            st.trivial = 0
 
         closing_replied = sum(1 for _, r in st.closing if r)
         if (

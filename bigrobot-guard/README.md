@@ -6,14 +6,14 @@
 2. **拟人发送节流** —— 打字延迟 + 群聊随机最小间隔 + 每小时上限，别秒回、别刷屏。
 3. **注入 / 泄露护栏** —— 输入拦越狱提示词，输出拦 system prompt / API Key 泄露。
 
-版本 `0.0.8`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
+版本 `0.0.9`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
 唯一申请的权限是 `storage.plugin`，用来把静默表存进插件存储、重启后继续生效。
 
 ---
 
 ## 安装
 
-**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.8.lbpkg`。
+**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.9.lbpkg`。
 
 **方式 B**：把整个 `bigrobot-guard/` 目录放进 LangBot 的 `plugins/` 下，重启容器，在 WebUI 里启用。
 
@@ -68,7 +68,7 @@
 | 回声复读 | 连续 3 条与我们的上一句 bigram 包含率 ≥0.35 | `echo_loop` |
 | 问题连发 | 10 分钟内 ≥6 条疑问句且平均间隔 <30s；或 ≥10 条且平均间隔 <60s | `question_flood` |
 | 秒回连击 | 连续 ≥12 条引用我们、都在我们发言后 15s 内回，平均间隔 ≤8s 且平均长度 ≤40 字 | `rapid_pingpong` |
-| 极短连击 | 连续 3 条去掉标点后只剩 ≤1 个字（「。」「……」「嗯」） | `trivial_loop` |
+| 极短连击 | 连续 3 条**带文字**消息去掉标点后只剩 ≤1 个字（「。」「……」「嗯」）；纯图片/纯 @ 无正文不算、不累计 | `trivial_loop` |
 | 昵称即机器人 | 昵称命中 bot / 机器人 / 自动回复 / GPT / DeepSeek… 且已连发 3 条 | `bot_name` |
 
 刻意不做「按总轮数一刀切」——真人也能连聊几十轮，按轮数误杀太伤。
@@ -124,7 +124,7 @@
 cd bigrobot-guard && python3 -m pytest tests -q
 
 # 打包
-lbp build   # → dist/badhope-bigrobot-guard-0.0.8.lbpkg
+lbp build   # → dist/badhope-bigrobot-guard-0.0.9.lbpkg
 ```
 
 目录结构：

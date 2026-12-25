@@ -172,6 +172,11 @@ class DefaultEventListener(EventListener):
         chat_key = f"{CHANNEL}:{chat_id}"
         reply_self = _is_reply_to_us(plugin, chain, chat_key) if is_group else False
         mentioned_self = _is_at_us(plugin, chain) if is_group else False
+        trigger = bool(is_group and (reply_self or mentioned_self))
+        if is_group and not trigger:
+            # 没 @ 我们也没引用我们的普通群聊不进入对刷状态机；
+            # 否则真人连发几条图片/单字/表情也会被判定成“极短连击”而禁言。
+            return
         verdict = plugin.loop_guard.inspect(
             channel=CHANNEL,
             chat_id=chat_id,
@@ -200,7 +205,6 @@ class DefaultEventListener(EventListener):
             return
 
         # 群内触发闸门：只有 @ 我们或引用我们的触发型消息才参与。
-        trigger = bool(is_group and (reply_self or mentioned_self))
         if trigger:
             # 群忙闸门：上一个触发还在生成/拟人延迟中时，其他触发直接丢弃，
             # 保证同一个群同时只有一条 LLM 请求在跑，避免多人连 @ 把管线堵死。
