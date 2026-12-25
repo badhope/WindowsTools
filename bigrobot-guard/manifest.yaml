@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-guard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.7
+  version: 0.0.8
   description:
     en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
     zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
@@ -123,6 +123,46 @@ spec:
         zh_Hans: '回复完成后再保持多少秒忙碌，挡住贴脸追来的第二条触发。'
       default: 1
       required: false
+    - name: timeout_fallback_enabled
+      type: boolean
+      label:
+        en_US: Enable timeout fallback
+        zh_Hans: 开启超时兜底
+      description:
+        en_US: 'If the model has not produced a reply after timeout_fallback_s seconds, send a short in-character nudge so the group knows the bot is not dead.'
+        zh_Hans: '模型超过 timeout_fallback_s 秒还没回复时，先发一句口语兜底，别让群里以为机器人死机；原回复若晚到仍会发出。'
+      default: true
+      required: true
+    - name: timeout_fallback_s
+      type: float
+      label:
+        en_US: Timeout fallback delay (seconds)
+        zh_Hans: 超时兜底延迟（秒）
+      description:
+        en_US: 'How long to wait before sending the timeout fallback message.'
+        zh_Hans: '等多少秒没回复就触发兜底句；默认 25 秒。'
+      default: 25
+      required: false
+    - name: timeout_fallback_reply
+      type: string
+      label:
+        en_US: Timeout fallback text
+        zh_Hans: 超时兜底话术
+      description:
+        en_US: 'Short fallback text sent when the model times out.'
+        zh_Hans: '模型超时未回复时发的话，保持群聊口吻。'
+      default: 卡了一下，你再说一遍？
+      required: false
+    - name: pending_notice_enabled
+      type: boolean
+      label:
+        en_US: Notify pending mentions
+        zh_Hans: 开启挂单提醒
+      description:
+        en_US: 'While the group is busy, remember up to 4 peers who @/quoted us; append a short note at the end of the current reply so they know they were seen.'
+        zh_Hans: '群忙期间被挡下的其他 @/引用，记住前 4 个昵称，在当前回复末尾带一句“刚才某某也点了名”，不冷落人。'
+      default: true
+      required: true
     - name: loop_guard_enabled
       type: boolean
       label:

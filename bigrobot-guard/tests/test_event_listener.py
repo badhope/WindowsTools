@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 from langbot_plugin.api.entities import events
+from langbot_plugin.api.entities.builtin.platform import message as platform_message
 
 from components.event_listener.default import DefaultEventListener
 from main import BigRobotGuardPlugin, STATE_KEY
@@ -35,6 +36,10 @@ DEFAULT_CFG = {
     "busy_guard_enabled": False,
     "busy_timeout_s": 60,
     "busy_cooldown_s": 0,
+    "timeout_fallback_enabled": False,
+    "timeout_fallback_s": 25,
+    "timeout_fallback_reply": "卡了一下，你再说一遍？",
+    "pending_notice_enabled": False,
 }
 
 
@@ -463,5 +468,63 @@ def test_busy_guard_blocks_concurrent_triggers_until_reply():
         third = trigger_ctx("50003")
         await on_msg(third)
         assert not third.prevented
+
+    asyncio.run(main())
+
+
+def test_busy_guard_pending_notice_and_timeout_fallback():
+    async def main():
+        plugin, listener, _ = await _make_env(
+            {
+                "self_qq_id": "3876137118",
+                "busy_guard_enabled": True,
+                "busy_timeout_s": 60,
+                "busy_cooldown_s": 0.0,
+                "timeout_fallback_enabled": True,
+                "timeout_fallback_s": 0.08,
+                "timeout_fallback_reply": "卡了一下，你再说一遍？",
+                "pending_notice_enabled": True,
+                "humanize_enabled": False,
+            }
+        )
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        on_resp = _handler(listener, events.NormalMessageResponded)
+
+        def trigger_ctx(peer, member="路人"):
+            return FakeCtx(SimpleNamespace(
+                sender_id=peer,
+                launcher_id="10001",
+                message_event=SimpleNamespace(sender=SimpleNamespace(member_name=member)),
+                message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("你来一下")],
+            ))
+
+        first = trigger_ctx("60001", "阿强")
+        await on_msg(first)
+        assert not first.prevented
+
+        second = trigger_ctx("60002", "小明")
+        await on_msg(second)
+        assert second.prevented and plugin.stats["busy_dropped"] == 1
+
+        resp = FakeCtx(SimpleNamespace(
+            response_text="来了来了，一个一个说。",
+            reply_message_chain=platform_message.MessageChain([platform_message.Plain(text="来了来了，一个一个说。")]),
+            launcher_type="group",
+            launcher_id="10001",
+        ))
+        await on_resp(resp)
+        full_text = _chain_text(resp.event.reply_message_chain)
+        assert "小明" in full_text and "点了名" in full_text
+        assert not plugin.is_busy(True, "10001")
+
+        # 超时兜底：模型一直不回时看门狗补一句，并释放群忙
+        third = trigger_ctx("60003", "老王")
+        await on_msg(third)
+        assert not third.prevented and plugin.is_busy(True, "10001")
+        await asyncio.sleep(0.22)
+        assert third.replies, "超时后应通过事件上下文补发兜底句"
+        assert "卡了一下" in _chain_text(third.replies[0])
+        assert plugin.stats["timeout_fallback"] == 1
+        assert not plugin.is_busy(True, "10001")
 
     asyncio.run(main())

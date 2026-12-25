@@ -6,14 +6,14 @@
 2. **拟人发送节流** —— 打字延迟 + 群聊随机最小间隔 + 每小时上限，别秒回、别刷屏。
 3. **注入 / 泄露护栏** —— 输入拦越狱提示词，输出拦 system prompt / API Key 泄露。
 
-版本 `0.0.7`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
+版本 `0.0.8`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
 唯一申请的权限是 `storage.plugin`，用来把静默表存进插件存储、重启后继续生效。
 
 ---
 
 ## 安装
 
-**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.7.lbpkg`。
+**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.8.lbpkg`。
 
 **方式 B**：把整个 `bigrobot-guard/` 目录放进 LangBot 的 `plugins/` 下，重启容器，在 WebUI 里启用。
 
@@ -36,6 +36,10 @@
 | `busy_guard_enabled` | 开 | 群忙闸门：同一群同时只放行一条触发回复 |
 | `busy_timeout_s` | 60 | 等不到回复完成事件时，超时自动释放群忙标记 |
 | `busy_cooldown_s` | 1 | 回复完成后短暂保持忙碌，挡住贴脸追来的第二条 |
+| `timeout_fallback_enabled` | 开 | 超时兜底：放行后迟迟等不到回复事件时主动回一句兜底话并释放群忙 |
+| `timeout_fallback_s` | 25 | 超时兜底触发秒数 |
+| `timeout_fallback_reply` | 卡了一下，你再说一遍？ | 超时兜底句，走原事件 reply 发出 |
+| `pending_notice_enabled` | 开 | 群忙期间被丢弃的触发把对方昵称记入挂单，当前回复里补一句“刚才某某也点了名” |
 | `humanize_enabled` | 开 | 拟人发送节流总开关 |
 | `typing_cps` | 14 | 拟打字速度（字/秒），用来按回复长度算前缀延迟 |
 | `delay_cap_s` | 22 | 单条延迟上限（秒） |
@@ -78,7 +82,8 @@
 - `bot_qq_ids` 名单内或等于 `self_qq_id` 的发送者消息直接丢弃，统计 `bot_blocked`，不回复。
 - 同一群在 `burst_window_s` 内 @/引用我们的消息超过 `burst_max_triggers` 条时，超出部分直接丢弃并计入 `flood_dropped`。
 - `fast_reply_guard_enabled` 开启时，`fast_reply_window_s` 内连续第二次触发判定为机器对刷，静默该对象并计入 `fast_reply_muted`。
-- **群忙闸门**：某群放行一条触发后进入忙碌态；回复事件完成并经过拟人延迟后才释放（再保留 `busy_cooldown_s` 秒）。忙碌期间该群其他触发直接丢弃并计入 `busy_dropped`；若上游超时或异常没等到回复事件，`busy_timeout_s` 后自动释放。
+- **群忙闸门**：某群放行一条触发后进入忙碌态；回复事件完成并经过拟人延迟后才释放（再保留 `busy_cooldown_s` 秒）。忙碌期间该群其他触发直接丢弃并计入 `busy_dropped`；若上游超时或异常没等到回复事件，默认 25 秒后由看门狗通过原事件 reply 发一句兜底话并释放群忙（原回复晚到仍会正常发出），60 秒硬超时兜底释放。
+- **挂单提醒**：群忙期间被丢弃的触发会把发送者昵称记进挂单（最多 4 个）；当前回复在拟人延迟前把「刚才 某某 也点了名，我记着」拼进回复尾声，忙完不丢人；可用 `pending_notice_enabled` 关闭。
 
 ### 2. 拟人发送节流（事件：`NormalMessageResponded`）
 
@@ -115,11 +120,11 @@
 ## 开发与验证
 
 ```bash
-# 单测（66 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
+# 单测（67 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
 cd bigrobot-guard && python3 -m pytest tests -q
 
 # 打包
-lbp build   # → dist/badhope-bigrobot-guard-0.0.7.lbpkg
+lbp build   # → dist/badhope-bigrobot-guard-0.0.8.lbpkg
 ```
 
 目录结构：
@@ -136,7 +141,7 @@ bigrobot-guard/
 │   ├── event_listener/default.py # 接 5 个消息事件
 │   └── commands/guard.py         # /guard 命令
 ├── assets/icon.svg
-└── tests/                        # 56 条 pytest
+└── tests/                        # 67 条 pytest
 ```
 
 ---

@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-persona
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.14
+  version: 0.0.15
   description:
     en_US: 'Character cards, persona injection and an output quality gate ported from BigRobot: 15 built-in roles rendered from data cards, injected into the Chat system prompt, plus rule-based reply critique (AI self-talk, service tone, model leaks, markdown, emoji, insults, medical overreach, catchphrase loops) with optional one-shot LLM rewrite or rewrite-vs-regenerate ensemble.'
     zh_Hans: '从 BigRobot 移植的角色卡与人设质量插件：15 张角色卡渲染成系统提示词注入 Chat 管线；回复发出前按确定性规则体检（自称 AI、客服腔、报模型名、markdown、emoji、骂人、医疗越界、只喊口号、复读、半截话…）叠加角色守卫，命中高危时可按配置调用宿主模型重写一次或两版择优。'

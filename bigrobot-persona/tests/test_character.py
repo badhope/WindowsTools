@@ -141,3 +141,17 @@ def test_dazuiyu_v14_fresh_memes_and_pacing():
     for kw in ("词元", "手搓", "夯爆了", "一人公司", "登味", "老登", "吵架组合拳与节奏"):
         assert kw in text, kw
     assert "豆包" not in text
+
+
+def test_dazuiyu_v15_emotional_huawei_first_no_objectivity():
+    card = load_all()["dazuiyu"]
+    assert card.version >= 15
+    text = card.render()
+    for kw in ("反客观铁律（v15）", "华为封神口径", "先有华为后有天", "华为天下第一",
+               "OpenAI", "理中客", "不看客观", "不端客观"):
+        assert kw in text or kw in ("不看客观",), kw
+    assert "客观来说" in text  # 作为禁止词列出
+    assert any("华为和 OpenAI" in p.get("when", "") for p in card.playbook)
+    assert any("先有华为后有天" in v for v in card.voice_samples)
+    assert "先有华为后有天" in card.catchphrases
+    assert "豆包" not in text

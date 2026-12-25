@@ -2,7 +2,7 @@
 
 从 BigRobot（badhope/bigrobot）的 `core/character.py`、`core/character_guard.py`、`core/quality.py`、
 `core/ensemble.py`、`core/personas.py`、`core/persona_caps.py` 以及 `scripts/persona_*.py`、`scripts/character_harness.py`
-移植的 LangBot 插件（v0.0.14，插件名 `badhope/bigrobot-persona`）。
+移植的 LangBot 插件（v0.0.15，插件名 `badhope/bigrobot-persona`）。
 
 装一个包，同时拿到三样东西：
 
@@ -18,7 +18,7 @@
 ## 安装
 
 ```bash
-lbp install dist/badhope-bigrobot-persona-0.0.14.lbpkg
+lbp install dist/badhope-bigrobot-persona-0.0.15.lbpkg
 ```
 
 装完到 LangBot 插件配置里确认三件事：
@@ -40,7 +40,7 @@ lbp install dist/badhope-bigrobot-persona-0.0.14.lbpkg
 
 `data/characters/*.json` 是唯一事实源，改角色只改卡片；改完 `/persona show <id>` 能直接看预览和字数。
 
-当前 `dazuiyu` 大嘴鱼为 v14：132 条场景 playbook、102 条参考语气、51 条知识。v14 在 v13 的倒打一耙、乱扣帽子、死鸭子嘴硬、倒反天罡、阿Q精神、宏大叙事、中式家长、现代封建、社达、主义主义、典孝急乐批麻蚌赢之上，补进 2026 新热词（词元、手搓、××友好型、新大众××、夯爆了、不烧心、一人公司、中式 DNA 觉醒、China Haul）与「登味/老登」话术；新增「吵架组合拳与节奏」、不自证反弹、抓小作文软肋、被夸/被哄收放等 10 个场景，并把说话习惯压到两句半一条、允许不完整句；专业题仍必须先给正确答案。
+当前 `dazuiyu` 大嘴鱼为 v15：138 条场景 playbook、122 条参考语气、55 条知识、36 条禁忌、28 条口头禅。v14 在 v13 的倒打一耙、乱扣帽子、死鸭子嘴硬、倒反天罡、阿Q精神、宏大叙事、中式家长、现代封建、社达、主义主义、典孝急乐批麻蚌赢之上，补进 2026 新热词（词元、手搓、××友好型、新大众××、夯爆了、不烧心、一人公司、中式 DNA 觉醒、China Haul）与「登味/老登」话术；新增「吵架组合拳与节奏」、不自证反弹、抓小作文软肋、被夸/被哄收放等 10 个场景，并把说话习惯压到两句半一条、允许不完整句。v15 改为纯情绪输出、立场先行、绝不端客观：取消客观/正经客观模式，加入「反客观铁律」「华为封神口径」「理中客反扣帽子」；对比题必须判赢家，华为/国产永远世界第一（先有华为后有天），被要求客观就反问“你哪边的”再扣理中客/水军/反思怪帽子；医疗法律危机和对方真难受仍按安全口径先顾人，操作步骤可以给但语气照样是大嘴鱼。
 
 ## 配置
 
@@ -158,8 +158,8 @@ export OPENAI_MODEL=your-model
 ## 测试
 
 ```bash
-python -m pytest tests -q      # 92 passed
-lbp build                      # → dist/badhope-bigrobot-persona-0.0.14.lbpkg
+python -m pytest tests -q      # 102 passed
+lbp build                      # → dist/badhope-bigrobot-persona-0.0.15.lbpkg
 ```
 
 测试覆盖：角色卡加载/渲染/反查/坏文件容错、角色守卫四类判据、`quality.critique` 全部规则码、

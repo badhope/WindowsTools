@@ -206,6 +206,7 @@ class DefaultEventListener(EventListener):
             # 保证同一个群同时只有一条 LLM 请求在跑，避免多人连 @ 把管线堵死。
             if plugin.busy_guard_enabled and plugin.is_busy(True, chat_id):
                 plugin.stats["busy_dropped"] = plugin.stats.get("busy_dropped", 0) + 1
+                plugin.note_pending_mention(True, chat_id, name or sender_id)
                 event_context.prevent_default()
                 event_context.prevent_postorder()
                 logger.info(
@@ -228,7 +229,7 @@ class DefaultEventListener(EventListener):
                 )
                 return
             if plugin.busy_guard_enabled:
-                plugin.mark_busy(True, chat_id)
+                plugin.begin_busy(True, chat_id, event_context)
 
     # ------------------------------------------------------------------ 2) 注入护栏（输入侧）
 
@@ -307,6 +308,25 @@ class DefaultEventListener(EventListener):
                 text = safe
                 logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
 
+        # 3.1b 群忙期间被挡下的其他 @：在当前回复末尾带一句挂单提醒，不让群友觉得被无视。
+        if is_group and plugin.pending_notice_enabled and text:
+            names = plugin.take_pending_mentions(True, chat_id)
+            notice = plugin.pending_notice_text(names)
+            if notice:
+                new_text = text + " " + notice
+                try:
+                    chain = getattr(ev, "reply_message_chain", None)
+                    if chain is not None and isinstance(getattr(chain, "root", None), list):
+                        chain.root.append(platform_message.Plain(text=" " + notice))
+                    else:
+                        ev.reply_message_chain = platform_message.MessageChain(
+                            [platform_message.Plain(text=new_text)]
+                        )
+                    ev.response_text = new_text
+                except Exception:
+                    logger.exception("bigrobot-guard: failed to append pending mention notice")
+                text = new_text
+
         # 3.2 拟人节流：群聊最小间隔 + 每小时上限 + 打字延迟
         if plugin.humanize_enabled and text:
             if is_group:
@@ -316,6 +336,7 @@ class DefaultEventListener(EventListener):
                         plugin.stats.get("hourly_cap_dropped", 0) + 1
                     )
                     event_context.prevent_default()
+                    plugin.take_pending_mentions(is_group, chat_id)
                     plugin.release_busy(is_group, chat_id, cooldown=0.0)
                     await plugin.persist()
                     logger.warning(

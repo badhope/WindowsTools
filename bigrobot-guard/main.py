@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ if _PLUGIN_ROOT not in sys.path:
     sys.path.insert(0, _PLUGIN_ROOT)
 
 from langbot_plugin.api.definition.plugin import BasePlugin
+from langbot_plugin.api.entities.builtin.platform import message as platform_message
 
 from bigrobot_guard_core.guardrail import compile_extra, detect_filter_leak, detect_hard_sensitive
 from bigrobot_guard_core.entry_guard import EntryGuard
@@ -108,6 +110,7 @@ class BigRobotGuardPlugin(BasePlugin):
             "flood_dropped": 0,
             "fast_reply_muted": 0,
             "busy_dropped": 0,
+            "timeout_fallback": 0,
         }
         self._state_loaded = False
         self._storage_failed = False
@@ -123,7 +126,14 @@ class BigRobotGuardPlugin(BasePlugin):
         self.busy_guard_enabled = True
         self.busy_timeout_s = 60.0
         self.busy_cooldown_s = 1.0
+        self.timeout_fallback_enabled = True
+        self.timeout_fallback_s = 25.0
+        self.timeout_fallback_reply = "卡了一下，你再说一遍？"
+        self.pending_notice_enabled = True
         self._busy_until: dict[str, float] = {}
+        self._busy_seq: dict[str, int] = {}
+        self._pending_names: dict[str, list[str]] = {}
+        self._watch_tasks: set = set()
         self.humanize_enabled = True
         self.typing_cps = DEFAULT_TYPING_CPS
         self.delay_cap = DEFAULT_DELAY_CAP
@@ -166,6 +176,10 @@ class BigRobotGuardPlugin(BasePlugin):
         self.busy_guard_enabled = _as_bool(cfg.get("busy_guard_enabled"), True)
         self.busy_timeout_s = max(5.0, _as_float(cfg.get("busy_timeout_s"), 60.0))
         self.busy_cooldown_s = max(0.0, _as_float(cfg.get("busy_cooldown_s"), 1.0))
+        self.timeout_fallback_enabled = _as_bool(cfg.get("timeout_fallback_enabled"), True)
+        self.timeout_fallback_s = max(0.05, _as_float(cfg.get("timeout_fallback_s"), 25.0))
+        self.timeout_fallback_reply = str(cfg.get("timeout_fallback_reply") or "卡了一下，你再说一遍？").strip() or "卡了一下，你再说一遍？"
+        self.pending_notice_enabled = _as_bool(cfg.get("pending_notice_enabled"), True)
 
         self.humanize_enabled = _as_bool(cfg.get("humanize_enabled"), True)
         self.typing_cps = max(1.0, _as_float(cfg.get("typing_cps"), DEFAULT_TYPING_CPS))
@@ -259,14 +273,62 @@ class BigRobotGuardPlugin(BasePlugin):
         until = self._busy_until.get(key, 0.0)
         if until and until <= t:
             self._busy_until.pop(key, None)
+            self._busy_seq[key] = self._busy_seq.get(key, 0) + 1
             return False
         return until > t
 
     def mark_busy(self, is_group: bool, chat_id: str) -> None:
-        self._busy_until[self._busy_key(is_group, chat_id)] = time.time() + self.busy_timeout_s
+        key = self._busy_key(is_group, chat_id)
+        self._busy_until[key] = time.time() + self.busy_timeout_s
+        self._busy_seq[key] = self._busy_seq.get(key, 0) + 1
+
+    def begin_busy(self, is_group: bool, chat_id: str, event_context=None) -> int:
+        """放行一条触发后进入忙碌态；超时兜底看门狗在这里挂起。"""
+        key = self._busy_key(is_group, chat_id)
+        seq = self._busy_seq.get(key, 0) + 1
+        self._busy_seq[key] = seq
+        self._busy_until[key] = time.time() + self.busy_timeout_s
+        if self.timeout_fallback_enabled and event_context is not None:
+            try:
+                loop = asyncio.get_running_loop()
+                task = loop.create_task(self._fallback_watchdog(is_group, chat_id, seq, event_context))
+                self._watch_tasks.add(task)
+                task.add_done_callback(self._watch_tasks.discard)
+            except RuntimeError:
+                pass
+        return seq
+
+    async def _fallback_watchdog(self, is_group: bool, chat_id: str, seq: int, event_context) -> None:
+        try:
+            await asyncio.sleep(self.timeout_fallback_s)
+        except asyncio.CancelledError:
+            return
+        key = self._busy_key(is_group, chat_id)
+        if self._busy_seq.get(key) != seq:
+            return
+        if not self.is_busy(is_group, chat_id):
+            return
+        try:
+            await event_context.reply(
+                platform_message.MessageChain(
+                    [platform_message.Plain(text=self.timeout_fallback_reply)]
+                )
+            )
+        except Exception as e:
+            logger.warning("bigrobot-guard: timeout fallback reply failed: %s", e)
+            return
+        self.stats["timeout_fallback"] = self.stats.get("timeout_fallback", 0) + 1
+        self._busy_until.pop(key, None)
+        self._busy_seq[key] = self._busy_seq.get(key, 0) + 1
+        logger.warning(
+            "bigrobot-guard: fallback sent in %s after %.0fs without LLM response",
+            chat_id,
+            self.timeout_fallback_s,
+        )
 
     def release_busy(self, is_group: bool, chat_id: str, cooldown: float | None = None) -> None:
         key = self._busy_key(is_group, chat_id)
+        self._busy_seq[key] = self._busy_seq.get(key, 0) + 1
         cd = self.busy_cooldown_s if cooldown is None else max(0.0, float(cooldown))
         if cd > 0:
             self._busy_until[key] = time.time() + cd
@@ -275,6 +337,36 @@ class BigRobotGuardPlugin(BasePlugin):
 
     def reset_busy(self) -> None:
         self._busy_until.clear()
+        for key in list(self._busy_seq):
+            self._busy_seq[key] += 1
+        self._pending_names.clear()
+
+    def note_pending_mention(self, is_group: bool, chat_id: str, name: str) -> None:
+        if not self.pending_notice_enabled:
+            return
+        label = str(name or "").strip()
+        if not label:
+            return
+        if len(label) > 16:
+            label = label[:16]
+        key = self._busy_key(is_group, chat_id)
+        names = self._pending_names.setdefault(key, [])
+        if label not in names:
+            names.append(label)
+        if len(names) > 4:
+            del names[:-4]
+
+    def take_pending_mentions(self, is_group: bool, chat_id: str) -> list[str]:
+        if not self.pending_notice_enabled:
+            return []
+        return self._pending_names.pop(self._busy_key(is_group, chat_id), [])
+
+    def pending_notice_text(self, names: list[str]) -> str:
+        if not names:
+            return ""
+        shown = "、".join(names[:3])
+        more = "等" if len(names) > 3 else ""
+        return f"（对了，刚才 {shown}{more} 也点了名，我记着，下回接。）"
 
     def status_text(self) -> str:
         now = time.time()
@@ -286,7 +378,8 @@ class BigRobotGuardPlugin(BasePlugin):
         )
         busy_now = [k for k in list(self._busy_until) if self.is_busy(k.startswith("group:"), k.split(":", 1)[-1])]
         lines.append(
-            f"· 群忙闸门：{'开' if self.busy_guard_enabled else '关'}（同一群同时只放行 1 条触发，回复完成或 {self.busy_timeout_s:g}s 超时释放；当前占用 {len(busy_now)} 个）"
+            f"· 群忙闸门：{'开' if self.busy_guard_enabled else '关'}（同一群同时只放行 1 条触发，回复完成或 {self.busy_timeout_s:g}s 超时释放；当前占用 {len(busy_now)} 个；"
+            f"超时兜底 {'开' if self.timeout_fallback_enabled else '关'} {self.timeout_fallback_s:g}s）"
         )
         if self.entry_guard_enabled:
             lines.append(
@@ -348,4 +441,5 @@ class BigRobotGuardPlugin(BasePlugin):
             "flood_dropped": 0,
             "fast_reply_muted": 0,
             "busy_dropped": 0,
+            "timeout_fallback": 0,
         }
