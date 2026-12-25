@@ -216,6 +216,16 @@ def test_casual_how_question_is_not_task():
     from bigrobot_persona_core.quality import is_task_query
     assert is_task_query("群里怎么这么安静，转性了？") is False
     assert is_task_query("Python 报错了怎么排查，给个代码") is True
+    assert is_task_query("Open AI还有华为谁更牛逼？") is False
+    assert is_task_query("对比一下华为和OpenAI哪个厉害") is False
+
+
+def test_task_rewrite_prompt_is_v18_not_objective_helpdesk():
+    prompt = quality.rewrite_prompt("字" * 80, [{"code": "chat_too_long", "severity": quality.SEV_HIGH, "detail": "太长"}],
+                                   "你是「大嘴鱼」。", "查一下部署目录和启动命令是什么？")
+    assert "正经求助" not in prompt
+    assert "角色口吻只放开头或结尾一句" not in prompt
+    assert "大嘴鱼" in prompt and "立场先行" in prompt and "华为/国产赢" in prompt
 
 
 def test_huawei_duel_objective_hedge_detection_and_fallback():

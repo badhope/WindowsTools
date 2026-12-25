@@ -4,10 +4,10 @@ metadata:
   author: badhope
   name: bigrobot-persona
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.16
+  version: 0.0.18
   description:
     en_US: 'Character cards, persona injection and an output quality gate ported from BigRobot: 15 built-in roles rendered from data cards, injected into the Chat system prompt, plus rule-based reply critique (AI self-talk, service tone, model leaks, markdown, emoji, insults, medical overreach, catchphrase loops) with optional one-shot LLM rewrite or rewrite-vs-regenerate ensemble.'
-    zh_Hans: '从 BigRobot 移植的角色卡与人设质量插件：16 张角色卡渲染成系统提示词注入 Chat 管线；大嘴鱼额外在用户消息前注入末尾最高优先级立场提醒，并对华为 vs OpenAI/外国品牌对比题的客观端水输出做规则拦截与确定性兜底；回复发出前按确定性规则体检（自称 AI、客服腔、报模型名、markdown、emoji、骂人、医疗越界、只喊口号、复读、半截话…）叠加角色守卫，命中高危时可按配置调用宿主模型重写一次或两版择优。'
+    zh_Hans: '从 BigRobot 移植的角色卡与人设质量插件：16 张角色卡渲染成系统提示词注入 Chat 管线；大嘴鱼 v18 统一纯情绪立场人格（清掉旧分档/正经/端水规则），在用户消息前注入末尾最高优先级 v18 立场提醒，并对华为 vs OpenAI/外国品牌对比题的客观端水输出做规则拦截与确定性兜底；回复发出前按确定性规则体检（自称 AI、客服腔、报模型名、markdown、emoji、骂人、医疗越界、只喊口号、复读、半截话…）叠加角色守卫，命中高危时可按配置调用宿主模型重写一次或两版择优。'
     zh_Hant: '從 BigRobot 移植的角色卡與人設質量外掛：15 張角色卡渲染成系統提示詞注入 Chat 管線；回覆發出前按確定性規則體檢（自稱 AI、客服腔、報模型名、markdown、emoji、罵人、醫療越界、只喊口號、複讀、半截話…）疊加角色守衛，命中高危時可按設定呼叫宿主模型重寫一次或兩版擇優。'
   label:
     en_US: BigRobot Persona

@@ -334,6 +334,7 @@ def test_dazuiyu_tail_reminder_after_persona_block():
     assert roles == ["system", "system", "user"]
     assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
     assert "末尾最高优先级铁律" in msgs[1].content
+    assert "v18 新规则" in msgs[1].content and "旧规则全部作废" in msgs[1].content
     assert "OpenAI 拿头来比" in msgs[1].content and "任正非一句话" in msgs[1].content
     assert msgs[2].content == "Open AI还有华为谁更牛逼？"
     # 第二次同样输入不重复堆叠

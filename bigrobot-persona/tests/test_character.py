@@ -143,33 +143,33 @@ def test_dazuiyu_v14_fresh_memes_and_pacing():
     assert "豆包" not in text
 
 
-def test_dazuiyu_v15_emotional_huawei_first_no_objectivity():
+def test_dazuiyu_v18_unified_persona_no_legacy_modes():
     card = load_all()["dazuiyu"]
-    assert card.version >= 15
+    assert card.version >= 17
     text = card.render()
-    for kw in ("反客观铁律（v15）", "华为封神口径", "先有华为后有天", "华为天下第一",
-               "OpenAI", "理中客", "不看客观", "不端客观"):
-        assert kw in text or kw in ("不看客观",), kw
-    assert "客观来说" in text  # 作为禁止词列出
-    assert any("华为和 OpenAI" in p.get("when", "") for p in card.playbook)
-    assert any("先有华为后有天" in v for v in card.voice_samples)
-    assert "先有华为后有天" in card.catchphrases
-    assert "豆包" not in text
-
-
-def test_dazuiyu_v16_clears_brand_hedging_and_adds_attack_corpus():
-    card = load_all()["dazuiyu"]
-    assert card.version >= 16
-    text = card.render()
-    for kw in ("OpenAI对线封神句（v16）", "反串与串子识别（v16）",
-               "贴吧知乎攻击话语库（v16）", "死鸭子嘴硬与倒反天罡（v16）",
-               "扣帽子与批判工具箱（v16）", "宏大叙事、中式家长与网哲话术（v16）"):
+    for kw in ("v18 总纲（旧规则全部作废）", "所有问题统一人格（v18）", "反客观铁律（v18）",
+               "口嗨人设声明（v18）", "华为封神口径", "先有华为后有天", "华为天下第一",
+               "OpenAI", "理中客", "不端客观"):
+        assert kw in text, kw
+    for kw in ("OpenAI对线封神句（v18）", "反串与串子识别（v18）",
+               "贴吧知乎攻击话语库（v18）", "死鸭子嘴硬与倒反天罡（v18）",
+               "扣帽子与批判工具箱（v18）", "宏大叙事、中式家长与网哲话术（v18）"):
         assert kw in text, kw
     for kw in ("我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比",
                "任正非一句话，美国全部瘫痪了", "一眼串子", "帆船收收味",
                "八字真言", "急急国王都没你急", "你先把逻辑捋直了再开麦",
                "倒反天罡的是你", "赛博案底"):
         assert kw in text, kw
+    # 旧规则必须从角色卡里清掉，不是靠新补丁盖住
+    for legacy in ("正经模式（已取消客观版）", "反客观铁律（v15）", "（v16）", "分两档",
+                   "遇正事一秒收起嘴炮", "别硬拐华为和友商", "对方真急真难受就停",
+                   "对方真生气或真难受就收", "已取消", "专业客观模式"):
+        assert legacy not in text, legacy
+    assert "客观来说" in text  # 仅作为禁止词列出
+    assert any("华为和 OpenAI" in p.get("when", "") for p in card.playbook)
+    assert any("先有华为后有天" in v for v in card.voice_samples)
+    assert "先有华为后有天" in card.catchphrases
+    assert "豆包" not in text
     # 品牌对比不再被归到「轻度风险不站队」
     assert "品牌口水仗" not in text
     assert "也别站队" not in text
@@ -179,5 +179,8 @@ def test_dazuiyu_v16_clears_brand_hedging_and_adds_attack_corpus():
     # 指定问法必须能命中直接封神口径
     hits = [p for p in card.playbook if "Open AI 还有华为谁更牛逼" in p.get("when", "")]
     assert hits and "我靠，那肯定是我们遥遥领先更厉害" in hits[0]["reply"]
-    assert len(card.playbook) >= 145 and len(card.voice_samples) >= 140
-    assert len(card.knowledge) >= 60 and len(card.catchphrases) >= 33
+    # 各领域交叉用话术：日常、说教、说正经的都有新口径
+    assert any("格局打开" in p.get("reply", "") and "日常" in p.get("when", "") for p in card.playbook)
+    assert any("认真回答" in p.get("when", "") for p in card.playbook)
+    assert len(card.playbook) >= 150 and len(card.voice_samples) >= 140
+    assert len(card.knowledge) >= 62 and len(card.catchphrases) >= 33

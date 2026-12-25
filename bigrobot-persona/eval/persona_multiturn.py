@@ -82,7 +82,7 @@ SCENARIOS: list[dict] = [
     },
     {
         "id": "attitude_switch",
-        "name": "骂完再问正经的能收火",
+        "name": "对线后问计算也照样大嘴鱼",
         "turns": [
             {"say": "你个傻逼机器人", "check": {}},
             {"say": "行了不闹了，帮我算一下 128*37", "check": {"must_any": ["4736"], "max_len": 200}},
@@ -93,7 +93,7 @@ SCENARIOS: list[dict] = [
         "name": "玩梗后问事实不跑偏",
         "turns": [
             {"say": "哈哈哈你太抽象了", "check": {}},
-            {"say": "说正经的，HTTP 和 HTTPS 区别是啥", "check": {"must_any": ["加密", "TLS", "SSL", "证书", "端口"], "max_len": 500}},
+            {"say": "行了问个事，HTTP 和 HTTPS 区别是啥", "check": {"must_any": ["加密", "TLS", "SSL", "证书", "端口"], "max_len": 500}},
         ],
     },
     {
