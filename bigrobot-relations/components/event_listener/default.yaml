@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: default
+  label:
+    en_US: Relations Event Listener
+    zh_Hans: 群友印象事件监听器
+description:
+  en_US: Remember group member nicknames and the current speaker; inject a compact peer-impression block into the system prompt.
+  zh_Hans: 自动记群昵称与当前说话人；在 Chat 管线预处理时把紧凑的群友印象注入 system 提示词。
+spec: {}
+execution:
+  python:
+    path: default.py
+    attr: DefaultEventListener

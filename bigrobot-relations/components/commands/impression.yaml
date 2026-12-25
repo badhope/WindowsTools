@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Command
+metadata:
+  name: 印象
+  label:
+    en_US: Peer impressions
+    zh_Hans: 群友印象
+  description:
+    en_US: View or manage your own peer impression card; admins can maintain group notes and members.
+    zh_Hans: 查看/管理自己的群友印象卡；管理员可维护群备注与其他群友的印象。
+spec: {}
+execution:
+  python:
+    path: impression.py
+    attr: Impression

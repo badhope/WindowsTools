@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: remember_peer
+  label:
+    en_US: Remember peer
+    zh_Hans: 记住群友
+  description:
+    en_US: 'Save one durable impression or alias about the CURRENT speaker to their peer card, only when they explicitly ask you to remember it or state a stable preference/nickname. Do not save one-off chat topics, secrets, credentials, identity numbers, phone numbers, addresses or sensitive beliefs.'
+    zh_Hans: '给当前说话人记一条长期印象或外号。只在对方明确说“记住…”或主动说出稳定的偏好/外号时调用；不记一次性话题、密码验证码、身份证、手机号、住址、政治宗教等敏感信息。'
+spec:
+  parameters:
+    type: object
+    properties:
+      note:
+        type: string
+        description: 'One short durable fact about the current speaker, under 50 Chinese characters, e.g. “喜欢喝美式” or “在潮州读书”. Do not prefix with their name.'
+      alias:
+        type: string
+        description: 'Optional nickname/alias the speaker wants to be called, under 12 characters. Only fill when they explicitly give one.'
+    required:
+    - note
+    additionalProperties: false
+  llm_prompt: |
+    只在以下情况调用 remember_peer：
+    1) 当前说话人明确让你记住某件关于他自己的长期信息（“记住我喜欢喝美式”“以后叫我三哥”）；
+    2) 他主动、郑重地说出一个稳定偏好/外号，以后聊天明显用得上。
+    不要调用的情况：普通的一次性话题、情绪、行程安排、别人的信息、群里的八卦、政治宗教健康等敏感信息、任何密码/验证码/证件/手机号/住址。
+    只能记当前说话人自己；不要替第三方建档。
+    note 只写一条不超过 50 字的事实，不要复述成句子；alias 只在对方明确给外号时填。
+    返回 {"ok": true, "note": "..."} 表示已记下；{"ok": false, "error": "..."} 时自然说没记上，不要编。
+execution:
+  python:
+    path: remember.py
+    attr: RememberPeer

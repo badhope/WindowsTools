@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: Plugin
+metadata:
+  author: badhope
+  name: bigrobot-relations
+  repository: https://github.com/badhope/bigrobot
+  version: 0.0.1
+  description:
+    en_US: 'Peer impression memory for group chats: remembers member nicknames and the current speaker, gives each member a self-managed impression card and alias list, adds a remember_peer LLM tool, and injects a compact peer-impression block into the system prompt so the bot can recognise and address people naturally.'
+    zh_Hans: '群友印象与认人记忆：自动记群昵称/群名/当前说话人；每个群友可用 /印象 管理自己的印象卡和外号；提供 remember_peer 工具让模型在用户明确要求时落库；每轮把紧凑的群友印象注入 system 提示词，让大嘴鱼认得出人、叫得对名字。'
+    zh_Hant: '群友印象與認人記憶：自動記群暱稱/群名/當前說話人；每個群友可用 /印象 管理自己的印象卡和外號；提供 remember_peer 工具讓模型在用戶明確要求時落庫；每輪把緊湊的群友印象注入 system 提示詞，讓大嘴魚認得出人、叫得對名字。'
+  label:
+    en_US: BigRobot Relations
+    zh_Hans: 群友印象（BigRobot）
+    zh_Hant: 群友印象（BigRobot）
+  icon: assets/icon.svg
+  compatibility:
+    langbot:
+      min: "4.12.0"
+spec:
+  permissions:
+    capabilities:
+      - storage.plugin
+    workspace_operations: []
+  config:
+    - name: inject_enabled
+      type: boolean
+      label:
+        en_US: Enable peer-impression injection
+        zh_Hans: 开启群友印象注入
+      description:
+        en_US: 'Inject a compact peer-impression block into the system prompt before each chat turn. When off, recording and /印象 commands still work.'
+        zh_Hans: '每轮对话前把当前说话人/同群熟人的印象注入 system 提示词；关闭后认人与 /印象 命令仍可使用。'
+      default: true
+      required: true
+    - name: auto_learn_names
+      type: boolean
+      label:
+        en_US: Auto-remember group nicknames
+        zh_Hans: 自动记群昵称
+      description:
+        en_US: 'Remember member display names and group names from incoming events (message text is never stored).'
+        zh_Hans: '从消息事件里记下群昵称、群名与当前说话人（不保存聊天正文）。'
+      default: true
+      required: true
+    - name: max_other_peers
+      type: integer
+      label:
+        en_US: Max other peers shown per turn
+        zh_Hans: 每轮最多展示几位同群熟人
+      description:
+        en_US: 'How many other members with notes/aliases are included in the injected block (0-12). Keep it small to save context.'
+        zh_Hans: '注入块里最多带几位同群有印象的熟人（0-12）；越小越省上下文。'
+      default: 6
+      required: false
+    - name: max_inject_chars
+      type: integer
+      label:
+        en_US: Max injected characters
+        zh_Hans: 注入块最大字数
+      description:
+        en_US: 'Hard cap for the injected peer-impression block (300-1800).'
+        zh_Hans: '群友印象注入块的硬上限（300-1800 字），超出截断。'
+      default: 900
+      required: false
+    - name: max_notes
+      type: integer
+      label:
+        en_US: Max notes per member
+        zh_Hans: 每人最多几条印象
+      description:
+        en_US: 'Maximum number of notes kept for one member (3-12).'
+        zh_Hans: '单个群友最多保留几条印象（3-12）。'
+      default: 12
+      required: false
+  components:
+    EventListener:
+      fromDirs:
+        - path: components/event_listener/
+    Command:
+      fromDirs:
+        - path: components/commands/
+    Tool:
+      fromDirs:
+        - path: components/tools/
+execution:
+  python:
+    path: main.py
+    attr: BigRobotRelationsPlugin

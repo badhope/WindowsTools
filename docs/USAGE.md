@@ -19,6 +19,8 @@
 | `/emote status` / `/emote list` / `/emote test <词>` / `/emote add <词> <路径或URL>` | 查看或管理梗图库 |
 | `/persona status` / `/persona list` / `/persona use <角色>` | 查看和切换角色 |
 | `/memory` / `/memory health` / `/memory search <词>` | 查看长期记忆状态与检索 |
+| `/印象` / `/印象 加 <一句>` / `/印象 外号 <外号>` | 看自己的群友印象卡、记一条偏好或外号 |
+| `/印象 名单` / `/印象 给 <QQ或群昵称> <内容>` | 管理员维护群友印象与群备注 |
 
 ## 表情与梗图
 

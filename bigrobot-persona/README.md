@@ -2,7 +2,7 @@
 
 从 BigRobot（badhope/bigrobot）的 `core/character.py`、`core/character_guard.py`、`core/quality.py`、
 `core/ensemble.py`、`core/personas.py`、`core/persona_caps.py` 以及 `scripts/persona_*.py`、`scripts/character_harness.py`
-移植的 LangBot 插件（v0.0.7，插件名 `badhope/bigrobot-persona`）。
+移植的 LangBot 插件（v0.0.12，插件名 `badhope/bigrobot-persona`）。
 
 装一个包，同时拿到三样东西：
 
@@ -18,7 +18,7 @@
 ## 安装
 
 ```bash
-lbp install dist/badhope-bigrobot-persona-0.0.7.lbpkg
+lbp install dist/badhope-bigrobot-persona-0.0.12.lbpkg
 ```
 
 装完到 LangBot 插件配置里确认三件事：
@@ -39,6 +39,8 @@ lbp install dist/badhope-bigrobot-persona-0.0.7.lbpkg
 →【不许做的事】→【资料没有的事】。空字段整段跳过。
 
 `data/characters/*.json` 是唯一事实源，改角色只改卡片；改完 `/persona show <id>` 能直接看预览和字数。
+
+当前 `dazuiyu` 大嘴鱼为 v12：94 条场景 playbook、56 条参考语气、28 条知识。v12 补了认人称呼、被问「还记不记得我」、多人同时说话只接一句、不替群友代言、被试探后台资料时打岔、半截话反问与冷场不追着找补。
 
 ## 配置
 
@@ -157,7 +159,7 @@ export OPENAI_MODEL=your-model
 
 ```bash
 python -m pytest tests -q      # 92 passed
-lbp build                      # → dist/badhope-bigrobot-persona-0.0.7.lbpkg
+lbp build                      # → dist/badhope-bigrobot-persona-0.0.12.lbpkg
 ```
 
 测试覆盖：角色卡加载/渲染/反查/坏文件容错、角色守卫四类判据、`quality.critique` 全部规则码、
