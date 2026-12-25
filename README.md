@@ -61,6 +61,7 @@ docs/                 使用说明与界面截图
   - 只检查：`python3 scripts/ws_heal.py --check`
   - 自动自愈：`python3 scripts/ws_heal.py`
   - 可配合 systemd timer 每分钟巡检；默认读取 `/opt/bigrobot/napcat/rootfs/app/napcat/config/webui.json`，可用 `--webui-config`、`--health-url`、`--ws-port` 等参数覆盖。
+- `scripts/qq_watch.py`：QQ 登录态看门狗，与 WS 自愈互补。QQ 掉线/等待扫码时读取 NapCat 最新二维码并保存到 `/var/lib/bigrobot/qq-login/qrcode.png`，仅在需要发送告警时刷新二维码并通过 QQ 邮箱 SMTP 发送（环境变量 `QQ_SMTP_HOST`、`QQ_SMTP_PORT`、`QQ_SMTP_USER`、`QQ_SMTP_PASS`、`QQ_ALERT_TO`，不写入仓库）；恢复在线后自动复位，不发重复告警。建议每 45 秒运行一次，凭据放 `/etc/bigrobot/qq-alert.env`（600 权限）。
 
 ## 插件列表
 
