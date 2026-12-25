@@ -32,6 +32,9 @@ DEFAULT_CFG = {
     "burst_max_triggers": 3,
     "fast_reply_guard_enabled": False,
     "fast_reply_window_s": 3.0,
+    "busy_guard_enabled": False,
+    "busy_timeout_s": 60,
+    "busy_cooldown_s": 0,
 }
 
 
@@ -414,5 +417,51 @@ def test_flood_guard_drops_extra_triggers_in_group():
             results.append(ctx.prevented)
         assert results == [False, False, True], results
         assert plugin.stats["flood_dropped"] == 1
+
+    asyncio.run(main())
+
+
+def test_busy_guard_blocks_concurrent_triggers_until_reply():
+    async def main():
+        plugin, listener, _ = await _make_env(
+            {
+                "self_qq_id": "3876137118",
+                "busy_guard_enabled": True,
+                "busy_timeout_s": 60,
+                "busy_cooldown_s": 0.0,
+                "humanize_enabled": False,
+            }
+        )
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        on_resp = _handler(listener, events.NormalMessageResponded)
+
+        def trigger_ctx(peer):
+            return FakeCtx(SimpleNamespace(
+                sender_id=peer,
+                launcher_id="10001",
+                message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("你来一下")],
+            ))
+
+        first = trigger_ctx("50001")
+        await on_msg(first)
+        assert not first.prevented
+        assert plugin.is_busy(True, "10001")
+
+        second = trigger_ctx("50002")
+        await on_msg(second)
+        assert second.prevented and second.postorder
+        assert plugin.stats["busy_dropped"] == 1
+
+        resp = FakeCtx(SimpleNamespace(
+            response_text="来了来了，一个一个说。",
+            launcher_type="group",
+            launcher_id="10001",
+        ))
+        await on_resp(resp)
+        assert not plugin.is_busy(True, "10001"), "回复完成后应释放群忙标记"
+
+        third = trigger_ctx("50003")
+        await on_msg(third)
+        assert not third.prevented
 
     asyncio.run(main())

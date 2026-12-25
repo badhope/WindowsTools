@@ -2,18 +2,18 @@
 
 从自研 QQ 机器人 **BigRobot**（`badhope/bigrobot`）里挑出三件与平台无关、但最值钱的能力，移植成 LangBot 插件：
 
-1. **入口闸门与乒乓循环护栏** —— 已知机器人 QQ 直接丢弃；同一对象在我们回复后几秒内连续两次 @/引用我们，第二次就静默（超速回球）；同一群短时间触发过多则丢弃，避免多人连 @ 打满 LLM 管线。
+1. **入口闸门、群忙闸门与乒乓循环护栏** —— 已知机器人 QQ 直接丢弃；同一对象在我们回复后几秒内连续两次 @/引用我们，第二次就静默（超速回球）；同一群短时间触发过多则丢弃；**同一群同时只允许一条回复在生成/延迟，其他 @ 直接丢弃不排队**，避免多人连 @ 把管线堵死。
 2. **拟人发送节流** —— 打字延迟 + 群聊随机最小间隔 + 每小时上限，别秒回、别刷屏。
 3. **注入 / 泄露护栏** —— 输入拦越狱提示词，输出拦 system prompt / API Key 泄露。
 
-版本 `0.0.6`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
+版本 `0.0.7`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
 唯一申请的权限是 `storage.plugin`，用来把静默表存进插件存储、重启后继续生效。
 
 ---
 
 ## 安装
 
-**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.6.lbpkg`。
+**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.7.lbpkg`。
 
 **方式 B**：把整个 `bigrobot-guard/` 目录放进 LangBot 的 `plugins/` 下，重启容器，在 WebUI 里启用。
 
@@ -33,6 +33,9 @@
 | `burst_max_triggers` | 3 | 同一窗口内每群最多放行的 @/引用触发次数 |
 | `fast_reply_guard_enabled` | 开 | 超速回球熔断开关：同一对象连续两次秒回触发即静默 |
 | `fast_reply_window_s` | 3 | 我们回复后多少秒内的再次触发算“超速回球” |
+| `busy_guard_enabled` | 开 | 群忙闸门：同一群同时只放行一条触发回复 |
+| `busy_timeout_s` | 60 | 等不到回复完成事件时，超时自动释放群忙标记 |
+| `busy_cooldown_s` | 1 | 回复完成后短暂保持忙碌，挡住贴脸追来的第二条 |
 | `humanize_enabled` | 开 | 拟人发送节流总开关 |
 | `typing_cps` | 14 | 拟打字速度（字/秒），用来按回复长度算前缀延迟 |
 | `delay_cap_s` | 22 | 单条延迟上限（秒） |
@@ -75,6 +78,7 @@
 - `bot_qq_ids` 名单内或等于 `self_qq_id` 的发送者消息直接丢弃，统计 `bot_blocked`，不回复。
 - 同一群在 `burst_window_s` 内 @/引用我们的消息超过 `burst_max_triggers` 条时，超出部分直接丢弃并计入 `flood_dropped`。
 - `fast_reply_guard_enabled` 开启时，`fast_reply_window_s` 内连续第二次触发判定为机器对刷，静默该对象并计入 `fast_reply_muted`。
+- **群忙闸门**：某群放行一条触发后进入忙碌态；回复事件完成并经过拟人延迟后才释放（再保留 `busy_cooldown_s` 秒）。忙碌期间该群其他触发直接丢弃并计入 `busy_dropped`；若上游超时或异常没等到回复事件，`busy_timeout_s` 后自动释放。
 
 ### 2. 拟人发送节流（事件：`NormalMessageResponded`）
 
@@ -111,11 +115,11 @@
 ## 开发与验证
 
 ```bash
-# 单测（65 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
+# 单测（66 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
 cd bigrobot-guard && python3 -m pytest tests -q
 
 # 打包
-lbp build   # → dist/badhope-bigrobot-guard-0.0.6.lbpkg
+lbp build   # → dist/badhope-bigrobot-guard-0.0.7.lbpkg
 ```
 
 目录结构：

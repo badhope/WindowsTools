@@ -107,6 +107,7 @@ class BigRobotGuardPlugin(BasePlugin):
             "bot_blocked": 0,
             "flood_dropped": 0,
             "fast_reply_muted": 0,
+            "busy_dropped": 0,
         }
         self._state_loaded = False
         self._storage_failed = False
@@ -119,6 +120,10 @@ class BigRobotGuardPlugin(BasePlugin):
         self.bot_qq_ids: set[str] = set()
         self.fast_reply_guard_enabled = True
         self.fast_reply_window_s = 3.0
+        self.busy_guard_enabled = True
+        self.busy_timeout_s = 60.0
+        self.busy_cooldown_s = 1.0
+        self._busy_until: dict[str, float] = {}
         self.humanize_enabled = True
         self.typing_cps = DEFAULT_TYPING_CPS
         self.delay_cap = DEFAULT_DELAY_CAP
@@ -158,6 +163,9 @@ class BigRobotGuardPlugin(BasePlugin):
         self.entry_guard.max_triggers = max(1, _as_int(cfg.get("burst_max_triggers"), 3))
         self.fast_reply_guard_enabled = _as_bool(cfg.get("fast_reply_guard_enabled"), True)
         self.fast_reply_window_s = max(0.2, _as_float(cfg.get("fast_reply_window_s"), 3.0))
+        self.busy_guard_enabled = _as_bool(cfg.get("busy_guard_enabled"), True)
+        self.busy_timeout_s = max(5.0, _as_float(cfg.get("busy_timeout_s"), 60.0))
+        self.busy_cooldown_s = max(0.0, _as_float(cfg.get("busy_cooldown_s"), 1.0))
 
         self.humanize_enabled = _as_bool(cfg.get("humanize_enabled"), True)
         self.typing_cps = max(1.0, _as_float(cfg.get("typing_cps"), DEFAULT_TYPING_CPS))
@@ -240,6 +248,34 @@ class BigRobotGuardPlugin(BasePlugin):
 
     # ------------------------------------------------------------------ ops
 
+    def _busy_key(self, is_group: bool, chat_id: str) -> str:
+        return f"{'group' if is_group else 'person'}:{chat_id}"
+
+    def is_busy(self, is_group: bool, chat_id: str, now: float | None = None) -> bool:
+        if not self.busy_guard_enabled:
+            return False
+        t = time.time() if now is None else now
+        key = self._busy_key(is_group, chat_id)
+        until = self._busy_until.get(key, 0.0)
+        if until and until <= t:
+            self._busy_until.pop(key, None)
+            return False
+        return until > t
+
+    def mark_busy(self, is_group: bool, chat_id: str) -> None:
+        self._busy_until[self._busy_key(is_group, chat_id)] = time.time() + self.busy_timeout_s
+
+    def release_busy(self, is_group: bool, chat_id: str, cooldown: float | None = None) -> None:
+        key = self._busy_key(is_group, chat_id)
+        cd = self.busy_cooldown_s if cooldown is None else max(0.0, float(cooldown))
+        if cd > 0:
+            self._busy_until[key] = time.time() + cd
+        else:
+            self._busy_until.pop(key, None)
+
+    def reset_busy(self) -> None:
+        self._busy_until.clear()
+
     def status_text(self) -> str:
         now = time.time()
         mutes = self.loop_guard.mutes()
@@ -247,6 +283,10 @@ class BigRobotGuardPlugin(BasePlugin):
         lines.append(
             f"· 乒乓循环护栏：{'开' if self.loop_guard_enabled else '关'}"
             f"（静默中 {len(mutes)} 个，基础 {_fmt_duration(self.loop_guard._mute_s)}）"
+        )
+        busy_now = [k for k in list(self._busy_until) if self.is_busy(k.startswith("group:"), k.split(":", 1)[-1])]
+        lines.append(
+            f"· 群忙闸门：{'开' if self.busy_guard_enabled else '关'}（同一群同时只放行 1 条触发，回复完成或 {self.busy_timeout_s:g}s 超时释放；当前占用 {len(busy_now)} 个）"
         )
         if self.entry_guard_enabled:
             lines.append(
@@ -276,7 +316,7 @@ class BigRobotGuardPlugin(BasePlugin):
         lines.append(
             "· 本轮统计：循环静默 {loop_muted} 次 / 注入拦截 {injection_blocked} 次 / "
             "泄露拦截 {output_blocked} 次 / 超频丢弃 {hourly_cap_dropped} 次 / "
-            "机器人消息拦截 {bot_blocked} 次 / 群刷屏丢弃 {flood_dropped} 次 / 超速回球静默 {fast_reply_muted} 次".format(**self.stats)
+            "机器人消息拦截 {bot_blocked} 次 / 群刷屏丢弃 {flood_dropped} 次 / 超速回球静默 {fast_reply_muted} 次 / 群忙丢弃 {busy_dropped} 次".format(**self.stats)
         )
         return "\n".join(lines)
 
@@ -307,4 +347,5 @@ class BigRobotGuardPlugin(BasePlugin):
             "bot_blocked": 0,
             "flood_dropped": 0,
             "fast_reply_muted": 0,
+            "busy_dropped": 0,
         }

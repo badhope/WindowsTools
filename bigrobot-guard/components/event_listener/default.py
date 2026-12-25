@@ -199,9 +199,23 @@ class DefaultEventListener(EventListener):
             )
             return
 
-        # 群内短时防刷：只有 @ 我们或引用我们的触发型消息才计数；超限直接丢弃不进 LLM。
-        if plugin.entry_guard_enabled and is_group and (reply_self or mentioned_self):
-            if not plugin.entry_guard.allow_trigger(chat_id):
+        # 群内触发闸门：只有 @ 我们或引用我们的触发型消息才参与。
+        trigger = bool(is_group and (reply_self or mentioned_self))
+        if trigger:
+            # 群忙闸门：上一个触发还在生成/拟人延迟中时，其他触发直接丢弃，
+            # 保证同一个群同时只有一条 LLM 请求在跑，避免多人连 @ 把管线堵死。
+            if plugin.busy_guard_enabled and plugin.is_busy(True, chat_id):
+                plugin.stats["busy_dropped"] = plugin.stats.get("busy_dropped", 0) + 1
+                event_context.prevent_default()
+                event_context.prevent_postorder()
+                logger.info(
+                    "bigrobot-guard: busy guard dropped trigger from %s in %s (reply in flight)",
+                    sender_id,
+                    chat_id,
+                )
+                return
+            # 群内短时防刷：超出窗口配额的触发消息直接丢弃不进 LLM。
+            if plugin.entry_guard_enabled and not plugin.entry_guard.allow_trigger(chat_id):
                 plugin.stats["flood_dropped"] = plugin.stats.get("flood_dropped", 0) + 1
                 event_context.prevent_default()
                 event_context.prevent_postorder()
@@ -212,6 +226,9 @@ class DefaultEventListener(EventListener):
                     plugin.entry_guard.max_triggers,
                     plugin.entry_guard.window_s,
                 )
+                return
+            if plugin.busy_guard_enabled:
+                plugin.mark_busy(True, chat_id)
 
     # ------------------------------------------------------------------ 2) 注入护栏（输入侧）
 
@@ -246,6 +263,14 @@ class DefaultEventListener(EventListener):
         )
         event_context.prevent_default()
         event_context.prevent_postorder()
+        # 输入被拦下时不会走到 NormalMessageResponded，这里释放群忙标记，避免群被白锁一轮。
+        try:
+            is_group = str(getattr(ev, "launcher_type", "") or "").lower() == "group"
+            chat_id = str(getattr(ev, "launcher_id", "") or "")
+            if is_group and chat_id:
+                plugin.release_busy(True, chat_id, cooldown=0.0)
+        except Exception:
+            pass
         logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
 
     # ------------------------------------------------------------------ 3) 输出护栏 + 拟人节流
@@ -291,6 +316,7 @@ class DefaultEventListener(EventListener):
                         plugin.stats.get("hourly_cap_dropped", 0) + 1
                     )
                     event_context.prevent_default()
+                    plugin.release_busy(is_group, chat_id, cooldown=0.0)
                     await plugin.persist()
                     logger.warning(
                         "bigrobot-guard: group %s reached hourly cap (%s/h), reply dropped",
@@ -315,4 +341,6 @@ class DefaultEventListener(EventListener):
         # 3.3 记录我们发出的消息（给循环护栏的「在回我们 / 回声 / 秒回」用）
         if plugin.loop_guard_enabled and text:
             plugin.loop_guard.record_outgoing(f"{CHANNEL}:{chat_id}", None, text)
+        # 回复已生成并完成拟人延迟，释放群忙标记（保留一点冷却，避免贴脸追第二条）。
+        plugin.release_busy(is_group, chat_id)
         await plugin.persist()

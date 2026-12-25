@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-guard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.6
+  version: 0.0.7
   description:
     en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
     zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
@@ -92,6 +92,36 @@ spec:
         en_US: 'How soon after our reply a trigger counts as a fast reply.'
         zh_Hans: '我们回复后多少秒内再次 @/引用算“超速回球”。'
       default: 3
+      required: false
+    - name: busy_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable per-group busy gate
+        zh_Hans: 开启群忙闸门
+      description:
+        en_US: 'Only allow one trigger reply in flight per group. While the model is generating or the reply is being paced, other @/quote triggers are dropped instead of queued.'
+        zh_Hans: '同一个群同时只放行一条触发回复：模型还在生成或回复还在拟人延迟时，其他 @/引用我们的消息直接丢弃，不再排队把管线堵死。'
+      default: true
+      required: true
+    - name: busy_timeout_s
+      type: float
+      label:
+        en_US: Busy timeout (seconds)
+        zh_Hans: 群忙超时释放（秒）
+      description:
+        en_US: 'Safety timeout to release the group busy flag if no response event arrives.'
+        zh_Hans: '如果迟迟等不到回复完成事件（如上游失败），超过这个秒数自动释放群忙标记，避免群被永久锁住。'
+      default: 60
+      required: false
+    - name: busy_cooldown_s
+      type: float
+      label:
+        en_US: Post-reply cooldown (seconds)
+        zh_Hans: 回复后冷却（秒）
+      description:
+        en_US: 'Keep the group busy briefly after a reply completes, so a second trigger does not start immediately.'
+        zh_Hans: '回复完成后再保持多少秒忙碌，挡住贴脸追来的第二条触发。'
+      default: 1
       required: false
     - name: loop_guard_enabled
       type: boolean
