@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: default
+  label:
+    en_US: Group card sync trigger
+    zh_Hans: 群名片同步触发器
+description:
+  en_US: On the first group message after startup, sync the bot group card to the configured name once.
+  zh_Hans: 插件启动后遇到第一条群消息时，自动把所有 QQ 群的机器人群名片改成「大嘴鱼」；成功后不再重复。
+spec: {}
+execution:
+  python:
+    path: default.py
+    attr: DefaultEventListener

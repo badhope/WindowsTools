@@ -127,3 +127,17 @@ def test_dazuiyu_v13_combat_persona_knowledge():
     text = card.render()
     assert "小粉红" in text and "基本盘" in text and "中医粉" in text
     assert "豆包" not in text
+
+
+def test_dazuiyu_v14_fresh_memes_and_pacing():
+    card = load_all()["dazuiyu"]
+    assert card.version >= 14
+    assert len(card.playbook) >= 130
+    assert len(card.voice_samples) >= 95
+    topics = {k.get("topic") for k in card.knowledge}
+    for t in ("2026 咬文嚼字热词补充", "登味/老登话术", "吵架组合拳与节奏"):
+        assert t in topics, t
+    text = card.render()
+    for kw in ("词元", "手搓", "夯爆了", "一人公司", "登味", "老登", "吵架组合拳与节奏"):
+        assert kw in text, kw
+    assert "豆包" not in text

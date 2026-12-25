@@ -564,6 +564,16 @@ class AiocqhttpAdapter(abstract_platform_adapter.AbstractMessagePlatformAdapter)
             self.on_websocket_connection_event_cache.pop(0)
         await self.logger.info(f'WebSocket connection established, bot id: {event.self_id}')
 
+    def get_supported_apis(self) -> list[str]:
+        """Expose the minimal platform API surface needed by plugins (group card sync)."""
+        return ['send_message', 'call_platform_api', 'get_group_list']
+
+    async def get_group_list(self):
+        return await self.bot.call_action('get_group_list')
+
+    async def call_platform_api(self, action: str, params: dict | None = None):
+        return await self.bot.call_action(action, **(params or {}))
+
     async def send_message(self, target_type: str, target_id: str, message: platform_message.MessageChain):
         # Check if message contains a Forward component
         forward_msg = message.get_first(platform_message.Forward)

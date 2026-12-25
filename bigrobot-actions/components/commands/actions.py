@@ -196,6 +196,26 @@ class Actions(Command):
             yield CommandReturn(text=f"未执行（{status}）：{res.get('error') or ''}".rstrip())
 
         @self.subcommand(
+            name="sync-cards",
+            help="给所有 QQ 群重新设置机器人群名片",
+            usage="actions sync-cards [名字]",
+            aliases=["cards", "group-cards"],
+        )
+        async def sync_cards(self, context: ExecuteContext) -> AsyncGenerator[CommandReturn, None]:
+            if context.privilege < 2:
+                yield CommandReturn(text=_ADMIN_ONLY)
+                return
+            args = list(context.crt_params or [])
+            name = " ".join(args).strip() if args else None
+            await self.plugin.ensure_ready()
+            try:
+                res = await self.plugin.sync_group_cards(name)
+            except Exception as e:
+                yield CommandReturn(text=f"群名片同步失败：{e}")
+                return
+            yield CommandReturn(text=self.plugin.format_card_sync(res))
+
+        @self.subcommand(
             name="whoami",
             help="查看自己的账号 ID 与权限档位（用于配置 authorized_qq）",
             usage="actions whoami",

@@ -1,6 +1,6 @@
 # bigrobot-actions — 动作风险分级 · 审批 · 审计哈希链
 
-从 BigRobot 的动作风控层（`core/actions/*`）移植的 LangBot 插件（v0.0.1，插件名 `badhope/bigrobot-actions`）。
+从 BigRobot 的动作风控层（`core/actions/*`）移植的 LangBot 插件（v0.0.7，插件名 `badhope/bigrobot-actions`）。
 给 LLM 的平台调用装上「先分级、再判权、危险动作人工批、全程可校验」四道闸。
 
 ## 做了什么
@@ -26,10 +26,10 @@
 ## 安装与配置
 
 ```bash
-lbp install dist/badhope-bigrobot-actions-0.0.1.lbpkg
+lbp install dist/badhope-bigrobot-actions-0.0.7.lbpkg
 ```
 
-权限：`storage.plugin`、`bot.platform_api`、`bot.message.send`。
+权限：`storage.plugin`、`bot.read`、`bot.platform_api`、`bot.message.send`。其中 `bot.read` 用于群名片同步时列出机器人列表；安装后需在插件权限页确认授予全部声明的权限（或通过 `PUT /api/v1/plugins/badhope/bigrobot-actions/permissions` 带 `confirm=true` 确认）。
 
 | 配置项 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -39,6 +39,8 @@ lbp install dist/badhope-bigrobot-actions-0.0.1.lbpkg
 | `authorized_qq` | string | `''` | 被授权 QQ，逗号/空格/分号分隔；可放行 L1 |
 | `t1_allowlist` | string | `send_message` | T1 档位 Agent 可用的动作，逗号分隔 |
 | `l2_enabled` | boolean | `false` | L2 总开关；关闭时 L2 一律拒绝（不是进审批） |
+| `auto_sync_group_card` | boolean | `true` | 启动后自动把各 QQ 群机器人群名片改成 `group_card_name`（成功结果会记住，不重复刷） |
+| `group_card_name` | string | `大嘴鱼` | QQ 群名片名称 |
 | `approval_ttl_s` | integer | `300` | 审批单有效期（秒） |
 | `max_audit_entries` | integer | `2000` | 审计只保留最近 N 条（链式哈希仍连续） |
 
@@ -56,17 +58,18 @@ lbp install dist/badhope-bigrobot-actions-0.0.1.lbpkg
 | `/actions deny <ID> [原因]` | `d` | 拒绝 |
 | `/actions audit [条数 \| --verify]` | `log` | 查看审计尾部 / 校验哈希链 |
 | `/actions run <动作名> [JSON 参数]` | `r` | 以管理员身份手动走一遍风控执行 |
+| `/actions sync-cards [名字]` | `cards` / `group-cards` | 通过 aiocqhttp 平台 API 给所有群重设机器人群名片（新加群后可用） |
 | `/actions whoami` | `id` | 查看当前触发者在本风控里的身份与权限 |
 
 ## 数据
 
-插件存储键 `bigrobot_actions_state_v1`：`{version:1, approvals, audit}`（策略不落盘，始终以插件配置为准）。
+插件存储键 `bigrobot_actions_state_v1`：`{version:1, approvals, audit}`（策略不落盘，始终以插件配置为准）；`bigrobot_actions_card_sync_v1` 存最近一次群名片同步结果。
 `export_state/import_state` 可用于备份迁移。
 
 ## 测试
 
 ```bash
-python -m pytest tests -q   # 50 passed
+python -m pytest tests -q   # 58 passed
 lbp build
 ```
 

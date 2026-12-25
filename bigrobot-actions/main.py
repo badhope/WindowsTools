@@ -10,10 +10,12 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import sys
+import time
 
 _PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
 if _PLUGIN_ROOT not in sys.path:
@@ -28,6 +30,10 @@ from bigrobot_actions_core.authz import (
     policy_from_config,
 )
 from bigrobot_actions_core.executor import PlatformExecutor
+from bigrobot_actions_core.group_card import (
+    format_sync_result,
+    sync_group_cards as sync_group_cards_api,
+)
 from bigrobot_actions_core.registry import (
     FORCED_APPROVAL_ALWAYS,
     RISK_LABEL,
@@ -39,6 +45,7 @@ from bigrobot_actions_core.service import ActionService
 logger = logging.getLogger(__name__)
 
 STATE_KEY = "bigrobot_actions_state_v1"
+CARD_SYNC_KEY = "bigrobot_actions_card_sync_v1"
 
 
 def _as_bool(value, default: bool) -> bool:
@@ -86,6 +93,11 @@ class BigRobotActionsPlugin(BasePlugin):
         self.tool_enabled = True
         self._state_loaded = False
         self._storage_failed = False
+        self.auto_sync_group_card = True
+        self.group_card_name = "大嘴鱼"
+        self._card_sync_lock = asyncio.Lock()
+        self._card_sync_state: dict = {}
+        self._card_sync_task = None
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -99,12 +111,15 @@ class BigRobotActionsPlugin(BasePlugin):
         self.service.set_policy(policy)
         self.service.approval_ttl_s = max(15, _as_int(cfg.get("approval_ttl_s"), 300))
         self.service.audit.max_entries = max(10, _as_int(cfg.get("max_audit_entries"), 2000))
+        self.auto_sync_group_card = _as_bool(cfg.get("auto_sync_group_card"), True)
+        self.group_card_name = str(cfg.get("group_card_name") or "大嘴鱼").strip() or "大嘴鱼"
 
     async def ensure_ready(self) -> None:
         self.sync_config()
         if not self._state_loaded:
             self._state_loaded = True
             await self.load_state()
+            await self._load_card_sync_state()
         # 每次刷新执行器：宿主代理对象/测试替身可能被替换
         self.service.executor = PlatformExecutor(self.call_platform_api, self.send_message)
 
@@ -128,6 +143,62 @@ class BigRobotActionsPlugin(BasePlugin):
             logger.warning("bigrobot-actions: plugin state is not valid JSON, ignored")
             return
         self.service.import_state(data)
+
+    async def _load_card_sync_state(self) -> None:
+        try:
+            raw = await self.get_plugin_storage(CARD_SYNC_KEY)
+        except Exception:
+            return
+        if not raw:
+            return
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            data = json.loads(text)
+        except Exception:
+            return
+        if isinstance(data, dict):
+            self._card_sync_state = data
+
+    def _card_sync_done(self) -> bool:
+        st = self._card_sync_state
+        return (
+            str(st.get("card", "")) == self.group_card_name
+            and int(st.get("failed", 0) or 0) == 0
+            and (int(st.get("total", 0) or 0) == 0 or int(st.get("ok", 0) or 0) > 0)
+        )
+
+    async def maybe_auto_sync_group_cards(self) -> dict | None:
+        """在消息事件（有 run scope）里补一次群名片同步；成功过就跳过，失败下次再试。"""
+        if not self.auto_sync_group_card or self._card_sync_done():
+            return None
+        if self._card_sync_lock.locked():
+            return None
+        try:
+            return await self.sync_group_cards(self.group_card_name)
+        except Exception as e:
+            logger.info("bigrobot-actions: 群名片自动同步暂未成功，等下次消息重试：%s", e)
+            return None
+
+    async def sync_group_cards(self, card_name: str | None = None) -> dict:
+        """给所有群设置机器人群名片，并记录最近一次结果。"""
+        await self.ensure_ready()
+        name = str(card_name or self.group_card_name or "大嘴鱼").strip() or "大嘴鱼"
+        async with self._card_sync_lock:
+            bots = await self.get_bots()
+            res = await sync_group_cards_api(self.call_platform_api, bots, name)
+            res["at"] = int(time.time())
+            self._card_sync_state = res
+            try:
+                await self.set_plugin_storage(
+                    CARD_SYNC_KEY,
+                    json.dumps(res, ensure_ascii=False, default=str).encode("utf-8"),
+                )
+            except Exception as e:
+                logger.info("bigrobot-actions: 群名片同步结果未写入 storage：%s", e)
+            return res
+
+    def format_card_sync(self, res: dict | None = None) -> str:
+        return format_sync_result(res if res is not None else self._card_sync_state)
 
     async def persist(self, *, force: bool = False) -> None:
         if self._storage_failed:
@@ -187,6 +258,11 @@ class BigRobotActionsPlugin(BasePlugin):
             f"；T1 白名单：{', '.join(sorted(policy.t1_allowlist)) or '无'}"
         )
         lines.append(f"· LLM 工具入口：{'开' if self.tool_enabled else '关'}")
+        st = self._card_sync_state
+        if st:
+            lines.append(f"· {self.format_card_sync(st).replace(chr(10), ' ')}")
+        else:
+            lines.append(f"· 群名片同步：尚未同步（目标：{self.group_card_name}）")
         pending = sum(1 for a in self.service.approvals.values() if a.get("status") == "pending")
         lines.append(f"· 待审批：{pending} 条；审计记录：{len(self.service.audit)} 条")
         return "\n".join(lines)

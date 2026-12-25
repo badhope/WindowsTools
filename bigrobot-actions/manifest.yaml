@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-actions
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.1
+  version: 0.0.7
   description:
     en_US: 'Risk-tiered platform actions ported from BigRobot: an action registry with parameter whitelists (L0 read-only / L1 reversible / L2 destructive), mandatory human approval for destructive actions, and a tamper-evident SHA-256 audit chain.'
     zh_Hans: '从 BigRobot 移植的动作风控：动作注册表 + 参数白名单（L0 只读 / L1 可逆写 / L2 破坏性）、L2 强制人工审批、防篡改 SHA-256 审计哈希链。'
@@ -21,6 +21,7 @@ spec:
   permissions:
     capabilities:
       - storage.plugin
+      - bot.read
       - bot.platform_api
       - bot.message.send
     workspace_operations: []
@@ -85,6 +86,26 @@ spec:
         zh_Hans: '总开关。关闭时所有 L2（踢人、退群、设管理员、专属头衔）一律拒绝；打开后 L2 只生成审批单，需管理员 /actions approve 才会执行。'
       default: false
       required: true
+    - name: auto_sync_group_card
+      type: boolean
+      label:
+        en_US: Auto-sync QQ group card on startup
+        zh_Hans: 启动时自动同步 QQ 群名片
+      description:
+        en_US: 'After the plugin starts, wait for the QQ adapter and set the bot group card to group_card_name in every group. Existing successful sync is remembered to avoid repeats; use /actions sync-cards to run again.'
+        zh_Hans: '插件启动后等 QQ 适配器就绪，把所有群的机器人群名片改成 group_card_name；成功后记住结果不重复执行，新加群可用 /actions sync-cards 重跑。'
+      default: true
+      required: false
+    - name: group_card_name
+      type: string
+      label:
+        en_US: QQ group card name
+        zh_Hans: QQ 群名片名称
+      description:
+        en_US: 'The bot display name used for the QQ group card.'
+        zh_Hans: '机器人在各 QQ 群显示的群名片，默认「大嘴鱼」。'
+      default: '大嘴鱼'
+      required: false
     - name: approval_ttl_s
       type: integer
       label:

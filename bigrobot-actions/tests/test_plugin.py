@@ -207,7 +207,7 @@ def test_tool_l2_disabled_by_default():
 def test_command_subcommands_registered():
     cmd = _cmd()
     assert set(cmd.registered_subcommands) == {
-        "", "status", "catalog", "pending", "approve", "deny", "audit", "run", "whoami",
+        "", "status", "catalog", "pending", "approve", "deny", "audit", "run", "sync-cards", "whoami",
     }
     assert cmd.registered_subcommands["audit"].aliases == ["log"]
     assert cmd.registered_subcommands["catalog"].aliases == ["list", "ls"]
