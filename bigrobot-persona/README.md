@@ -174,3 +174,8 @@ EventListener 四个人设/闸门钩子、`/persona` 全部 12 个子命令、�
   `bigrobot_persona_core/data/characters/` 里的 JSON 后重新打包。
 - `pretrained` 知识型角色（如 `tech` 的底稿）只覆盖卡片里写明的主题，卡片外的问题按 `unknown_policy` 处理。
 - 没有 Tool 组件：角色切换走管理员命令，避免模型自己把自己切成别的角色。
+## 0.0.19 更新（识图 + 缓存友好）
+
+- 当前消息或引用消息里的图片（含 `Quote.origin`）会以原图 `image_base64` 直接附到本轮用户多模态内容，主模型能直接看图；单轮最多 2 张，可在插件配置里关掉或调整。
+- 大嘴鱼末尾最高优先级铁律并入同一条静态 system 人设块，不再每轮插临时 system 消息；动态信息只追加在用户消息尾部，系统前缀逐字节稳定，利于上游 prompt cache 连续命中。
+- 新增统计 `images_attached`；测试覆盖纯图、引用图、重复触发去重、关闭开关与缓存友好的消息顺序（110 passed）。

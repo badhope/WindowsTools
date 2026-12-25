@@ -7,7 +7,7 @@ import json
 from langbot_plugin.api.entities.builtin.provider.message import Message
 
 from bigrobot_persona_core.character import load_all
-from main import BigRobotPersonaPlugin, PERSONA_MARKER, STATE_KEY
+from main import BigRobotPersonaPlugin, PERSONA_END, PERSONA_MARKER, STATE_KEY
 
 DEFAULT_CFG = {
     "inject_enabled": True,
@@ -325,22 +325,44 @@ def test_status_list_show_check():
     assert plugin.stats["checked"] == 0 and not plugin.recent
 
 
-def test_dazuiyu_tail_reminder_after_persona_block():
+def test_dazuiyu_tail_reminder_inside_static_system_block():
+    """末尾铁律必须并进同一条 system 人设块，不能每轮在历史后插临时 system 破坏缓存。"""
     plugin, _ = _make({"default_persona": "dazuiyu"})
     msgs = [Message(role="system", content="你是QQ群里的助手。"),
             Message(role="user", content="Open AI还有华为谁更牛逼？")]
     assert plugin.inject_into_messages(msgs, "group_1") is True
     roles = [m.role for m in msgs]
-    assert roles == ["system", "system", "user"]
+    assert roles == ["system", "user"]
     assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
-    assert "末尾最高优先级铁律" in msgs[1].content
-    assert "v18 新规则" in msgs[1].content and "旧规则全部作废" in msgs[1].content
-    assert "OpenAI 拿头来比" in msgs[1].content and "任正非一句话" in msgs[1].content
-    assert msgs[2].content == "Open AI还有华为谁更牛逼？"
+    assert "末尾最高优先级铁律" in msgs[0].content
+    assert "v18 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
+    assert "OpenAI 拿头来比" in msgs[0].content and "任正非一句话" in msgs[0].content
+    assert msgs[0].content.rstrip().endswith(PERSONA_END)
+    assert msgs[1].content == "Open AI还有华为谁更牛逼？"
     # 第二次同样输入不重复堆叠
     before = [m.content for m in msgs]
     assert plugin.inject_into_messages(msgs, "group_1") is False
     assert [m.content for m in msgs] == before
+
+
+def test_injection_keeps_history_prefix_untouched_for_prompt_cache():
+    plugin, _ = _make({"default_persona": "dazuiyu"})
+    history = [
+        Message(role="system", content="base"),
+        Message(role="user", content="上一轮问题"),
+        Message(role="assistant", content="上一轮回答"),
+        Message(role="user", content="这一轮问题"),
+    ]
+    before_system_prefix = history[0].content
+    assert plugin.inject_into_messages(history, "group_1") is True
+    assert [m.role for m in history] == ["system", "user", "assistant", "user"]
+    # 只有 system 变了；历史消息与当前 user 消息保持原样，下一轮前缀可连续命中
+    assert history[0].content.startswith(before_system_prefix + "\n\n" + PERSONA_MARKER)
+    assert [m.content for m in history[1:]] == ["上一轮问题", "上一轮回答", "这一轮问题"]
+    # 再次调用不会变动 system，也不插入额外消息
+    snapshot = [m.content for m in history]
+    assert plugin.inject_into_messages(history, "group_1") is False
+    assert [m.content for m in history] == snapshot
 
 
 def test_dazuiyu_huawei_duel_gate_hard_fallback_without_llm():

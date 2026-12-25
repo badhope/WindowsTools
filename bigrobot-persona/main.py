@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -41,7 +42,7 @@ PERSONA_END = "【角色人设结束】"
 TAIL_MARKER = "【大嘴鱼·末尾最高优先级铁律】"
 RECENT_MAX = 20
 STAT_KEYS = ("injected", "checked", "high", "rewritten", "regen", "ensemble_chosen",
-             "rewrite_failed", "no_llm", "guard_hits")
+             "rewrite_failed", "no_llm", "guard_hits", "images_attached")
 
 
 def _as_bool(value, default: bool) -> bool:
@@ -128,6 +129,8 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.gate_mode = "rewrite"
         self.model_uuid = ""
         self.rewrite_timeout_s = 30.0
+        self.attach_images_enabled = True
+        self.attach_max_images = 2
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -146,6 +149,12 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.model_uuid = str(cfg.get("model_uuid") or "").strip()
         self.rewrite_timeout_s = min(120.0, max(5.0, _as_float(cfg.get("rewrite_timeout_s"), 30.0)))
         self.caps_items = self._parse_caps(cfg.get("persona_caps_items"))
+        self.attach_images_enabled = _as_bool(cfg.get("attach_images_enabled"), True)
+        try:
+            max_img = int(float(cfg.get("attach_max_images", 2)))
+        except (TypeError, ValueError):
+            max_img = 2
+        self.attach_max_images = max(0, min(4, max_img))
 
     @staticmethod
     def _parse_caps(raw) -> dict:
@@ -254,8 +263,17 @@ class BigRobotPersonaPlugin(BasePlugin):
     # ------------------------------------------------------------------ injection
 
     def persona_block(self, card: CharacterCard) -> str:
-        return (f"{PERSONA_MARKER}{card.name}（{card.id}）】\n"
-                f"{card.render()}\n{PERSONA_END}")
+        """完整静态人设块（含大嘴鱼末尾铁律）。
+
+        铁律直接放进同一条 system 消息，而不是每轮在历史后面插一条临时 system：
+        这样系统提示从头到尾逐字节稳定，上游 prompt cache 能连续命中上一轮的
+        system + 历史前缀，不会因为中间插入动态块而整段失效。
+        """
+        body = f"{PERSONA_MARKER}{card.name}（{card.id}）】\n{card.render()}"
+        tail = self.tail_reminder_block(card)
+        if tail:
+            body += "\n\n" + tail
+        return f"{body}\n{PERSONA_END}"
 
     def tail_reminder_block(self, card: CharacterCard) -> str:
         """大嘴鱼专属末尾提醒：用 recency 压过群聊历史和旧客观回答。"""
@@ -310,12 +328,14 @@ class BigRobotPersonaPlugin(BasePlugin):
         changed = False
         if self.inject_mode == "replace":
             rendered = card.render()
+            if tail:
+                rendered = rendered + "\n\n" + tail
             if target is None:
                 messages.insert(0, provider_message.Message(role="system", content=rendered))
             else:
                 target.content = rendered
             changed = True
-        else:  # append
+        else:  # append — 必须只改 system，绝不动用户消息与历史消息
             has_block = any(
                 getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str)
                 and PERSONA_MARKER in msg.content
@@ -328,9 +348,127 @@ class BigRobotPersonaPlugin(BasePlugin):
                     base = target.content.rstrip()
                     target.content = (base + "\n\n" + block) if base else block
                 changed = True
-        if self._insert_tail_reminder(messages, tail):
-            changed = True
         return changed
+
+    # ------------------------------------------------------------------ image attachment
+
+    @staticmethod
+    def _current_user_elements(ev) -> list:
+        """取当前用户消息内容；优先保留其它插件/user_message_alter 已写入的部分。"""
+        ce = provider_message.ContentElement
+
+        def norm(item):
+            if isinstance(item, ce):
+                return item
+            if isinstance(item, dict):
+                try:
+                    return ce.model_validate(item)
+                except Exception:
+                    return None
+            if isinstance(item, str):
+                return ce.from_text(item)
+            if hasattr(item, "model_dump"):
+                try:
+                    return ce.model_validate(item.model_dump())
+                except Exception:
+                    pass
+            t = getattr(item, "type", None)
+            if t == "text":
+                return ce.from_text(str(getattr(item, "text", "") or ""))
+            if t == "image_base64" and getattr(item, "image_base64", None):
+                return ce.from_image_base64(str(item.image_base64))
+            if t == "image_url":
+                url = getattr(item, "image_url", None)
+                url = getattr(url, "url", url)
+                if url:
+                    return ce.from_image_url(str(url))
+            return None
+
+        raw = getattr(ev, "user_message_alter", None)
+        if isinstance(raw, list):
+            return [x for x in (norm(i) for i in raw) if x is not None]
+        if isinstance(raw, str):
+            return [ce.from_text(raw)]
+        if raw is not None:
+            n = norm(raw)
+            return [n] if n is not None else []
+        qmsg = getattr(getattr(ev, "query", None), "user_message", None)
+        content = getattr(qmsg, "content", None)
+        if isinstance(content, list):
+            return [x for x in (norm(i) for i in content) if x is not None]
+        if isinstance(content, str):
+            return [ce.from_text(content)]
+        txt = str(getattr(ev, "text_message", "") or "")
+        return [ce.from_text(txt)] if txt else []
+
+    @classmethod
+    def _collect_images(cls, chain, *, max_bytes: int = 4 * 1024 * 1024) -> list[dict]:
+        """递归收集当前消息与引用消息里的图片（含 data URL），按内容去重。"""
+        out: list[dict] = []
+        seen: set[str] = set()
+
+        def add(comp, origin: str):
+            raw = getattr(comp, "base64", None) or getattr(comp, "base64_data", None)
+            if not isinstance(raw, str) or not raw.strip():
+                return
+            b64 = raw.strip()
+            if b64.startswith("base64://"):
+                b64 = "data:image/jpeg;base64," + b64[len("base64://"):]
+            elif not b64.startswith("data:image/"):
+                b64 = "data:image/jpeg;base64," + b64
+            payload = b64.split(";base64,", 1)[-1]
+            if len(payload) > 4 * ((max_bytes + 2) // 3):
+                return
+            h = hashlib.sha256(payload.encode("ascii", "ignore")).hexdigest()
+            if h in seen:
+                return
+            seen.add(h)
+            out.append({"data": b64, "origin": origin})
+
+        def walk(comps, origin: str, depth: int = 0):
+            if depth > 8:
+                return
+            for comp in comps or []:
+                t = str(getattr(comp, "type", "") or comp.__class__.__name__)
+                if t in ("Image", "image"):
+                    add(comp, origin)
+                elif t in ("Quote", "quote"):
+                    walk(getattr(comp, "origin", None) or [], "quote", depth + 1)
+                elif t in ("Forward", "forward"):
+                    for node in getattr(comp, "node_list", None) or []:
+                        walk(getattr(node, "message_chain", None) or [], origin, depth + 1)
+
+        walk(chain, "message")
+        return out
+
+    def attach_images_to_user_message(self, ev) -> bool:
+        """把当前消息/引用里的原图直接放进 user 多模态内容，主模型无需再调附件工具。"""
+        if not self.attach_images_enabled or self.attach_max_images <= 0:
+            return False
+        images = self._collect_images(getattr(ev, "message_chain", None))
+        if not images:
+            return False
+        elements = self._current_user_elements(ev)
+        have = {
+            getattr(el, "image_base64", None)
+            for el in elements
+            if getattr(el, "type", "") == "image_base64"
+        }
+        fresh = [im for im in images if im["data"] not in have][: self.attach_max_images]
+        if not fresh:
+            return False
+        elements.append(provider_message.ContentElement.from_text(
+            "\n【当前消息/引用里的原图已直接附在下面，直接用眼睛看图回答；"
+            "不要再说看不到图、让用户重发，也不用再调用 langbot_read_input_attachment。】"
+        ))
+        for i, im in enumerate(fresh, 1):
+            label = "引用里的图" if im["origin"] == "quote" else "图"
+            elements.append(provider_message.ContentElement.from_text(f"\n【{label}{i}】"))
+            elements.append(provider_message.ContentElement.from_image_base64(im["data"]))
+        ev.user_message_alter = elements
+        self.stats["images_attached"] = self.stats.get("images_attached", 0) + 1
+        self._touch()
+        return True
 
     # ------------------------------------------------------------------ user query memory
 

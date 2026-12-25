@@ -4,11 +4,11 @@ metadata:
   author: badhope
   name: bigrobot-relations
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.1
+  version: 0.0.2
   description:
-    en_US: 'Peer impression memory for group chats: remembers member nicknames and the current speaker, gives each member a self-managed impression card and alias list, adds a remember_peer LLM tool, and injects a compact peer-impression block into the system prompt so the bot can recognise and address people naturally.'
-    zh_Hans: '群友印象与认人记忆：自动记群昵称/群名/当前说话人；每个群友可用 /印象 管理自己的印象卡和外号；提供 remember_peer 工具让模型在用户明确要求时落库；每轮把紧凑的群友印象注入 system 提示词，让大嘴鱼认得出人、叫得对名字。'
-    zh_Hant: '群友印象與認人記憶：自動記群暱稱/群名/當前說話人；每個群友可用 /印象 管理自己的印象卡和外號；提供 remember_peer 工具讓模型在用戶明確要求時落庫；每輪把緊湊的群友印象注入 system 提示詞，讓大嘴魚認得出人、叫得對名字。'
+    en_US: 'Peer impression memory for group chats: remembers member nicknames and the current speaker, gives each member a self-managed impression card and alias list, adds a remember_peer LLM tool, injects a compact peer-impression block plus recent group-chat background into the tail of the current user message (leaving the system prompt static for prompt caching), and adds a caller-name prefix so the bot can recognise and address people naturally.'
+    zh_Hans: '群友印象与认人记忆：自动记群昵称/群名/当前说话人；每个群友可用 /印象 管理自己的印象卡和外号；提供 remember_peer 工具让模型在用户明确要求时落库；记录最近群聊短背景；每轮把群友印象与最近群聊背景注入当前用户消息尾部（不改 system 提示，保 prompt cache），并加群友称呼前缀，让大嘴鱼认得出人、接得上话。'
+    zh_Hant: '群友印象與認人記憶：自動記群暱稱/群名/當前說話人；每個群友可用 /印象 管理自己的印象卡和外號；提供 remember_peer 工具讓模型在用戶明確要求時落庫；記錄最近群聊短背景；每輪把群友印象與最近群聊背景注入當前用戶訊息尾部（不改 system 提示，保 prompt cache），並加群友稱呼前綴，讓大嘴魚認得出人、接得上話。'
   label:
     en_US: BigRobot Relations
     zh_Hans: 群友印象（BigRobot）
@@ -29,8 +29,8 @@ spec:
         en_US: Enable peer-impression injection
         zh_Hans: 开启群友印象注入
       description:
-        en_US: 'Inject a compact peer-impression block into the system prompt before each chat turn. When off, recording and /印象 commands still work.'
-        zh_Hans: '每轮对话前把当前说话人/同群熟人的印象注入 system 提示词；关闭后认人与 /印象 命令仍可使用。'
+        en_US: 'Inject the peer-impression block and recent group-chat background into the tail of the current user message before each chat turn (system prompt stays untouched for prompt caching). When off, recording and /印象 commands still work.'
+        zh_Hans: '每轮把当前说话人/同群熟人印象与最近群聊背景注入当前用户消息尾部（不动 system 提示，保缓存）；关闭后认人与 /印象 命令仍可使用。'
       default: true
       required: true
     - name: auto_learn_names
@@ -39,8 +39,8 @@ spec:
         en_US: Auto-remember group nicknames
         zh_Hans: 自动记群昵称
       description:
-        en_US: 'Remember member display names and group names from incoming events (message text is never stored).'
-        zh_Hans: '从消息事件里记下群昵称、群名与当前说话人（不保存聊天正文）。'
+        en_US: 'Remember member display names and group names from incoming events; recent group messages are kept only as a short rolling background buffer.'
+        zh_Hans: '从消息事件里记下群昵称、群名与当前说话人；群聊最近消息仅保留短摘要滚动背景供接话参考。'
       default: true
       required: true
     - name: max_other_peers
@@ -72,6 +72,36 @@ spec:
         en_US: 'Maximum number of notes kept for one member (3-12).'
         zh_Hans: '单个群友最多保留几条印象（3-12）。'
       default: 12
+      required: false
+    - name: recent_context_enabled
+      type: boolean
+      label:
+        en_US: Enable recent group-chat background
+        zh_Hans: 开启最近群聊背景
+      description:
+        en_US: 'Record a short rolling buffer of recent human group messages and attach it to the tail of triggered replies as background context. Off keeps only peer impressions.'
+        zh_Hans: '记录最近人类群消息的短摘要滚动背景，触发回复时附到当前用户消息尾部供接话参考；关闭后只保留群友印象。'
+      default: true
+      required: false
+    - name: recent_context_max_messages
+      type: integer
+      label:
+        en_US: Recent group messages to include
+        zh_Hans: 最近群聊背景最多几条
+      description:
+        en_US: 'How many recent group messages to include in the background block (0-12, default 8).'
+        zh_Hans: '注入最近群聊背景时最多带几条（0-12，默认 8）。'
+      default: 8
+      required: false
+    - name: bot_qq_ids
+      type: string
+      label:
+        en_US: Bot QQ IDs (exclude from background)
+        zh_Hans: 机器人自己的 QQ 号（不记入背景）
+      description:
+        en_US: 'Comma-separated bot QQ IDs; messages from these accounts are never recorded into the recent background.'
+        zh_Hans: '机器人自己的 QQ 号，多个用逗号分隔；这些账号发的消息不记入最近群聊背景。'
+      default: "3876137118"
       required: false
   components:
     EventListener:

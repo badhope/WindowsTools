@@ -93,6 +93,9 @@ class BigRobotRelationsPlugin(BasePlugin):
         self.max_other_peers = 6
         self.max_inject_chars = MAX_INJECT_CHARS
         self.max_notes = MAX_NOTES
+        self.recent_context_enabled = True
+        self.recent_context_max_messages = 8
+        self.bot_ids: set[str] = {"3876137118"}
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -106,6 +109,12 @@ class BigRobotRelationsPlugin(BasePlugin):
         self.max_other_peers = max(0, min(12, _as_int(cfg.get("max_other_peers"), 6)))
         self.max_inject_chars = max(300, min(1800, _as_int(cfg.get("max_inject_chars"), MAX_INJECT_CHARS)))
         self.max_notes = max(3, min(MAX_NOTES, _as_int(cfg.get("max_notes"), MAX_NOTES)))
+        self.recent_context_enabled = _as_bool(cfg.get("recent_context_enabled"), True)
+        self.recent_context_max_messages = max(0, min(12, _as_int(cfg.get("recent_context_max_messages"), 8)))
+        raw_bots = str(cfg.get("bot_qq_ids") or "3876137118")
+        self.bot_ids = {x.strip() for x in raw_bots.replace("，", ",").split(",") if x.strip()}
+        if "3876137118" not in self.bot_ids:
+            self.bot_ids.add("3876137118")
 
     async def ensure_ready(self) -> None:
         self.sync_config()
@@ -183,6 +192,33 @@ class BigRobotRelationsPlugin(BasePlugin):
             if group_name:
                 self.store._ensure_group(gid, name=group_name)
         self.store.set_last_speaker(skey, uid, name)
+
+    def record_recent_group(self, group_id, user_id, name: str, text: str, *, kind: str = "text") -> bool:
+        if not self.recent_context_enabled:
+            return False
+        ok = self.store.record_recent_message(group_id, user_id, name, text, kind=kind)
+        if ok:
+            self._touch()
+        return ok
+
+    def build_user_context(self, skey: str) -> str:
+        """当前轮要附在用户消息尾部的动态上下文（不动 system，保 prompt cache）。"""
+        if not self.inject_enabled:
+            return ""
+        parts: list[str] = []
+        rel = self.store.build_injection(
+            skey, max_other=self.max_other_peers, max_chars=self.max_inject_chars
+        )
+        if rel:
+            parts.append(rel)
+        if self.recent_context_enabled and self.recent_context_max_messages > 0 and skey.startswith("group_"):
+            gid = skey[len("group_"):]
+            recent = self.store.build_recent_block(
+                gid, limit=self.recent_context_max_messages,
+            )
+            if recent:
+                parts.append(recent)
+        return "\n\n".join(parts)
 
     def record_private_message(self, user_id, name: str) -> None:
         uid = _s(user_id)
@@ -321,6 +357,7 @@ class BigRobotRelationsPlugin(BasePlugin):
             "BigRobot Relations｜群友印象",
             self.store.status_line(),
             f"注入：{'开' if self.inject_enabled else '关'}；自动记群昵称：{'开' if self.auto_learn_names else '关'}；"
+            f"最近群聊背景：{'开' if self.recent_context_enabled else '关'}（最近 {self.recent_context_max_messages} 条）；"
             f"同群展示上限：{self.max_other_peers} 人；单条注入上限：{self.max_inject_chars} 字",
             "群友命令：/印象、/印象 加 <内容>、/印象 外号 <外号>、/印象 删 <序号>、/印象 清空",
             "管理员：/印象 名单、/印象 给 <QQ或群昵称> <内容>、/印象 群加 <内容>、/印象 群删 <序号>、/印象 忘 <QQ或群昵称>",

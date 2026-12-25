@@ -96,3 +96,8 @@ lbp build
 - 模型工具只能记当前说话人自己，不能替别人建档（管理员用 `/印象 给`）；
 - 印象块会占用少量上下文（默认上限 900 字），群特别多时可按需把 `max_other_peers` 调到 3–4；
 - 依赖 LangBot `PromptPreProcessing` 的 `session_name` 与事件里的群成员昵称字段；字段缺失时安全跳过，不影响正常聊天。
+## 0.0.2 更新（最近群聊背景 + 缓存友好注入）
+
+- 监听 `GroupMessageReceived` 记录每群最近 12 条人类群消息的截断摘要（图片记 `[图片]`，不记机器人/触发消息/敏感凭据），群聊背景只作接话参考。
+- 群友印象与最近群聊背景改注入到当前用户消息尾部，并加 `[群友·昵称]` 前缀；不再改动 system 提示，保持人设静态前缀稳定以提升 prompt cache 命中。
+- 持久化 `recent` 滚动缓冲（最多 80 个群），新增配置 `recent_context_enabled`、`recent_context_max_messages`、`bot_qq_ids`；测试 24 passed。

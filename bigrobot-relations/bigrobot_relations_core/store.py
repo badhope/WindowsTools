@@ -18,6 +18,10 @@ MAX_GROUP_NOTES = 8
 MAX_MEMBERS = 2000
 MAX_LAST_SPEAKERS = 300
 MAX_INJECT_CHARS = 900
+MAX_RECENT_GROUPS = 80
+MAX_RECENT_MESSAGES = 20
+RECENT_TEXT_MAX = 120
+RECENT_INJECT_CHARS = 650
 
 # 明显是「想往系统提示里塞指令」或「隐私凭据」的内容不记。
 _BAD_NOTE_PATTERNS = [
@@ -96,12 +100,14 @@ class RelationsStore:
         self.members: dict[str, dict] = {}
         self.groups: dict[str, dict] = {}
         self.last_speaker: dict[str, dict] = {}
+        self.recent: dict[str, list[dict]] = {}
         self.stats: dict[str, int] = {
             "names_seen": 0,
             "notes_added": 0,
             "aliases_added": 0,
             "group_notes_added": 0,
             "injected": 0,
+            "recent_recorded": 0,
         }
 
     # ------------------------------------------------------------------ persistence
@@ -112,6 +118,7 @@ class RelationsStore:
             "members": self.members,
             "groups": self.groups,
             "last_speaker": self.last_speaker,
+            "recent": self.recent,
             "stats": self.stats,
         }
 
@@ -136,6 +143,29 @@ class RelationsStore:
                 str(k): v for k, v in last.items()
                 if isinstance(v, dict) and v.get("user_id")
             }
+        recent = data.get("recent")
+        if isinstance(recent, dict):
+            cleaned = {}
+            for gid, items in recent.items():
+                if not isinstance(items, list):
+                    continue
+                rows = []
+                for row in items[-MAX_RECENT_MESSAGES:]:
+                    if not isinstance(row, dict):
+                        continue
+                    name = clean_text(row.get("name"), 24)
+                    text = clean_text(row.get("text"), RECENT_TEXT_MAX)
+                    if not name or not text:
+                        continue
+                    rows.append({
+                        "name": name,
+                        "text": text,
+                        "kind": clean_text(row.get("kind") or "text", 8) or "text",
+                        "ts": int(row.get("ts") or 0),
+                    })
+                if rows:
+                    cleaned[_s(gid)] = rows
+            self.recent = cleaned
         stats = data.get("stats")
         if isinstance(stats, dict):
             for k in list(self.stats):
@@ -217,6 +247,56 @@ class RelationsStore:
             oldest = sorted(self.last_speaker.items(), key=lambda kv: kv[1].get("at", 0))[:50]
             for old_key, _ in oldest:
                 self.last_speaker.pop(old_key, None)
+
+    def record_recent_message(self, group_id, user_id, name: str, text: str, *, kind: str = "text") -> bool:
+        """记录群聊最近一句背景（只留短摘要，不存媒体/凭据，按群滚动截断）。"""
+        gid, uid = _s(group_id), _s(user_id)
+        if not gid or not uid:
+            return False
+        clean_name = clean_text(name, 24) or f"群友{_tail(uid)}"
+        clean_msg = clean_text(text, RECENT_TEXT_MAX)
+        if not clean_msg:
+            return False
+        if any(pat.search(clean_msg) for pat in _BAD_NOTE_PATTERNS):
+            return False
+        rows = self.recent.setdefault(gid, [])
+        rows.append({
+            "name": clean_name,
+            "text": clean_msg,
+            "kind": clean_text(kind, 8) or "text",
+            "ts": int(time.time()),
+        })
+        if len(rows) > MAX_RECENT_MESSAGES:
+            del rows[: len(rows) - MAX_RECENT_MESSAGES]
+        if len(self.recent) > MAX_RECENT_GROUPS:
+            oldest = sorted(
+                self.recent.items(),
+                key=lambda kv: kv[1][-1].get("ts", 0) if kv[1] else 0,
+            )[: max(1, len(self.recent) - MAX_RECENT_GROUPS + 1)]
+            for old_gid, _ in oldest:
+                self.recent.pop(old_gid, None)
+        self.stats["recent_recorded"] = self.stats.get("recent_recorded", 0) + 1
+        return True
+
+    def build_recent_block(self, group_id, *, limit: int = 8, max_chars: int = RECENT_INJECT_CHARS) -> str:
+        """渲染「最近群聊」背景参考；最近 limit 条，超长截断。"""
+        gid = _s(group_id)
+        limit = max(1, min(int(limit or 8), MAX_RECENT_MESSAGES))
+        rows = self.recent.get(gid) or []
+        if not rows:
+            return ""
+        picked = rows[-limit:]
+        lines = ["【最近群聊｜只作背景参考，别逐条复述，也别硬说每条都跟你有关；接得上再用】"]
+        for row in picked:
+            ts = int(row.get("ts") or 0)
+            stamp = time.strftime("%H:%M", time.localtime(ts)) if ts > 0 else ""
+            prefix = f"{stamp} " if stamp else ""
+            lines.append(f"{prefix}{row.get('name') or '群友'}：{row.get('text') or ''}")
+        block = "\n".join(lines)
+        cap = max(120, min(int(max_chars or RECENT_INJECT_CHARS), 1500))
+        if len(block) > cap:
+            block = block[: max(0, cap - 1)].rstrip() + "…"
+        return block
 
     def get_member(self, scope_id, user_id) -> dict | None:
         return self.members.get(self.member_key(scope_id, user_id))

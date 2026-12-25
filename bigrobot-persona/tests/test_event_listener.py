@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from langbot_plugin.api.entities import events
 from langbot_plugin.api.entities.builtin.platform.message import MessageChain, Plain
-from langbot_plugin.api.entities.builtin.provider.message import Message
+from langbot_plugin.api.entities.builtin.provider.message import ContentElement, Message
 
 from components.event_listener.default import DefaultEventListener
 from main import BigRobotPersonaPlugin, PERSONA_MARKER, STATE_KEY
@@ -156,3 +156,54 @@ def test_remember_falls_back_to_chain_text_and_empty():
     ev2 = SimpleNamespace(launcher_type="group", launcher_id=5, text_message="", message_chain=[])
     _call(listener, events.GroupNormalMessageReceived, ev2)
     assert plugin.last_user_text("group_5") == "帮我算 1+1"
+
+
+def test_image_only_group_message_attaches_original_image():
+    plugin, _, listener = _make()
+    img = SimpleNamespace(type="Image", base64="data:image/png;base64,iVBORw0KGgo=")
+    ev = SimpleNamespace(
+        launcher_type="group", launcher_id=123, sender_id=9, text_message="[Image]",
+        message_chain=[img],
+        query=SimpleNamespace(user_message=SimpleNamespace(content=[ContentElement.from_text("[attachment att-1: image]")])),
+    )
+    _call(listener, events.GroupNormalMessageReceived, ev)
+    assert isinstance(ev.user_message_alter, list)
+    kinds = [el.type for el in ev.user_message_alter]
+    assert "image_base64" in kinds
+    img_el = next(el for el in ev.user_message_alter if el.type == "image_base64")
+    assert img_el.image_base64 == "data:image/png;base64,iVBORw0KGgo="
+    texts = "".join(el.text or "" for el in ev.user_message_alter if el.type == "text")
+    assert "原图已直接附在下面" in texts and "langbot_read_input_attachment" in texts
+    assert plugin.stats["images_attached"] == 1
+    # 同一事件再次处理不会重复附加
+    _call(listener, events.GroupNormalMessageReceived, ev)
+    assert [el.type for el in ev.user_message_alter].count("image_base64") == 1
+
+
+def test_quoted_image_is_attached_too():
+    plugin, _, listener = _make()
+    quoted_img = SimpleNamespace(type="Image", base64="data:image/jpeg;base64,QUJD")
+    quote = SimpleNamespace(type="Quote", origin=[quoted_img])
+    ev = SimpleNamespace(
+        launcher_type="group", launcher_id=123, sender_id=9, text_message="这图啥意思",
+        message_chain=[_plain("这图啥意思"), quote],
+        query=SimpleNamespace(user_message=SimpleNamespace(content=[ContentElement.from_text("这图啥意思")])),
+    )
+    _call(listener, events.GroupNormalMessageReceived, ev)
+    imgs = [el for el in ev.user_message_alter if el.type == "image_base64"]
+    assert len(imgs) == 1 and imgs[0].image_base64 == "data:image/jpeg;base64,QUJD"
+    assert any(el.type == "text" and "引用里的图" in (el.text or "") for el in ev.user_message_alter)
+    assert plugin.stats["images_attached"] == 1
+
+
+def test_image_attach_can_be_disabled():
+    plugin, _, listener = _make({"attach_images_enabled": False})
+    img = SimpleNamespace(type="Image", base64="data:image/png;base64,AAAA")
+    ev = SimpleNamespace(
+        launcher_type="group", launcher_id=123, sender_id=9, text_message="[Image]",
+        message_chain=[img],
+        query=SimpleNamespace(user_message=SimpleNamespace(content=[ContentElement.from_text("hi")])),
+    )
+    _call(listener, events.GroupNormalMessageReceived, ev)
+    assert not getattr(ev, "user_message_alter", None)
+    assert plugin.stats["images_attached"] == 0

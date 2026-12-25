@@ -117,3 +117,39 @@ def test_status_text(plugin):
     assert "群友印象" in text
     assert "/印象 加" in text
     assert "自动记群昵称：开" in text
+
+def test_recent_group_background_build_and_inject(plugin):
+    plugin.record_group_message("100", "2001", "阿城", group_name="测试群")
+    assert plugin.record_recent_group("100", "2001", "阿城", "今晚开黑吗") is True
+    assert plugin.record_recent_group("100", "2002", "小李", "[图片]", kind="image") is True
+    # 敏感内容不落背景
+    assert plugin.record_recent_group("100", "2003", "路人", "密码是 abc123456") is False
+    block = plugin.build_user_context("group_100")
+    assert RELATIONS_MARKER in block
+    assert "【最近群聊" in block
+    assert "今晚开黑吗" in block and "[图片]" in block
+    # 关掉最近群聊后只剩群友印象
+    plugin.recent_context_enabled = False
+    only_rel = plugin.build_user_context("group_100")
+    assert RELATIONS_MARKER in only_rel and "【最近群聊" not in only_rel
+
+
+def test_recent_background_load_and_persist(plugin):
+    plugin.record_recent_group("100", "2001", "阿城", "周末去爬山")
+    _run(plugin.persist(force=True))
+    raw = json.loads(plugin._test_storage[STATE_KEY].decode("utf-8"))
+    assert raw["recent"]["100"][0]["text"] == "周末去爬山"
+    p2 = BigRobotRelationsPlugin()
+    p2._state_loaded = True
+
+    async def get_plugin_storage(key):
+        return plugin._test_storage.get(key)
+
+    async def set_plugin_storage(key, value):
+        plugin._test_storage[key] = value
+
+    p2.get_plugin_storage = get_plugin_storage
+    p2.set_plugin_storage = set_plugin_storage
+    _run(p2.load_state())
+    assert p2.store.build_recent_block("100")
+    assert "周末去爬山" in p2.store.build_recent_block("100")

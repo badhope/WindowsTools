@@ -49,6 +49,10 @@ class DefaultEventListener(EventListener):
                 await self._remember(event_context)
             except Exception:
                 logger.exception("bigrobot-persona: remember user message failed (group)")
+            try:
+                await self._attach_images(event_context)
+            except Exception:
+                logger.exception("bigrobot-persona: attach images failed (group)")
 
         @self.handler(events.PersonNormalMessageReceived)
         async def on_person_normal(event_context: context.EventContext):
@@ -56,6 +60,10 @@ class DefaultEventListener(EventListener):
                 await self._remember(event_context)
             except Exception:
                 logger.exception("bigrobot-persona: remember user message failed (person)")
+            try:
+                await self._attach_images(event_context)
+            except Exception:
+                logger.exception("bigrobot-persona: attach images failed (person)")
 
         @self.handler(events.PromptPreProcessing)
         async def on_prompt_preprocessing(event_context: context.EventContext):
@@ -85,6 +93,13 @@ class DefaultEventListener(EventListener):
         plugin.remember_user_message(
             getattr(ev, "launcher_type", ""), getattr(ev, "launcher_id", ""), text
         )
+
+    async def _attach_images(self, event_context: context.EventContext):
+        plugin = self.plugin
+        await plugin.ensure_ready()
+        ev = event_context.event
+        if plugin.attach_images_to_user_message(ev):
+            await plugin.persist()
 
     # ------------------------------------------------------------------ persona injection
 
