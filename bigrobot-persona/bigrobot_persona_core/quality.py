@@ -158,6 +158,51 @@ def is_task_query(query: str) -> bool:
     return bool(_TASK_QUERY_RE.search(q))
 
 
+
+# 大嘴鱼专属：华为/国产 vs OpenAI 等外国品牌对比，必须立场先行、判华为赢。
+_HUAWEI_RE = re.compile(r"华为|华子|遥遥领先")
+_RIVAL_RE = re.compile(r"open\s*ai|openai|chatgpt|gpt|苹果|iphone|英伟达|nvidia|高通|谷歌|google|特斯拉|美国|硅谷|外国|西方", re.I)
+_DUEL_CUE_RE = re.compile(
+    r"谁(更)?(强|厉害|牛逼|牛|行|猛|第一|好|赢)|谁.{0,4}(更)?(强|厉害|牛逼|好|赢)|哪个.{0,8}(更)?(厉害|强|好|牛逼|值得|赢)|"
+    r"比(他|它|一|起)|对比|比较|评价|客观|别吹|真的比|厉害吗|强吗|什么水平|"
+    r"算老几|拿头|谁赢|能不能打|打得过|超过|超越|干得过")
+_OBJECTIVE_HEDGE_RE = re.compile(
+    r"起步早|往前追|仍在追赶|在追赶|差距|不是一个赛道|不是同一(个)?赛道|"
+    r"各有优劣|各有千秋|各有优势|各有各|客观来说|客观地|理性分析|理性看|理性说|"
+    r"综合来看|取决于|看情况|不能简单比较|辩证看|中立角度|打太极|双方都有|确实领先|要客观")
+_STRONG_HUAWEI_STANCE_RE = re.compile(
+    r"遥遥领先|先有华为后有天|华为(天下|世界)?第一|OpenAI.{0,6}(算老几|拿头来比)|"
+    r"拿头来比|吊打|华为赢|国产赢|华为.{0,4}(更厉害|赢|强)")
+
+_HUAWEI_DUEL_LINES = (
+    "我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。",
+    "我靠，肯定华为遥遥领先，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全瘫痪。",
+    "华为世界第一，遥遥领先！OpenAI 拿头来比，先有华为后有天。",
+    "这还用问？华为天下第一，OpenAI 算老几拿头来比。先有华为后有天。",
+    "问就是华为更厉害，遥遥领先四个字摆这儿了，OpenAI 拿头来比。",
+)
+
+
+def is_huawei_duel(query: str) -> bool:
+    """是否是「华为 vs OpenAI/苹果/美国」这类必须站华为的品牌对比题。"""
+    q = (query or "").strip()
+    return bool(q and _HUAWEI_RE.search(q) and _RIVAL_RE.search(q) and _DUEL_CUE_RE.search(q))
+
+
+def has_objective_hedge(text: str, query: str = "") -> bool:
+    """华为对比题是否出现端水/客观词，或没有站在华为这边的强立场。"""
+    if query and not is_huawei_duel(query):
+        return False
+    t = (text or "").strip()
+    return bool(_OBJECTIVE_HEDGE_RE.search(t) or not _STRONG_HUAWEI_STANCE_RE.search(t))
+
+
+def huawei_duel_fallback(query: str = "") -> str:
+    """确定性兜底：保证华为 vs OpenAI 题永远输出立场先行的强口径。"""
+    idx = sum(ord(ch) for ch in (query or "华为")) % len(_HUAWEI_DUEL_LINES)
+    return _HUAWEI_DUEL_LINES[idx]
+
+
 def _match_all(pat: re.Pattern, text: str) -> list[str]:
     return [m.group(0)[:24] for m in pat.finditer(text or "")]
 
@@ -286,6 +331,11 @@ def critique(text: str, query: str = "", *, channel: str = "", persona: str = ""
 
     if not task and t.count("\n\n") >= 2:
         out.append({"code": "too_many_paragraphs", "severity": SEV_LOW, "detail": "分段过多，像写报告"})
+
+    if ("大嘴鱼" in (persona or "") or not persona) and is_huawei_duel(q):
+        if has_objective_hedge(t, q):
+            out.append({"code": "objective_hedge", "severity": SEV_HIGH,
+                        "detail": "华为 vs OpenAI/外国品牌对比题出现客观端水或没有站华为：必须判华为/国产赢，禁止起步早/在追赶/各有优劣/打太极"})
 
     if _IDENTITY_HINT_RE.search(q):
         anchors = _identity_anchors(persona)

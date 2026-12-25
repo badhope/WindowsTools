@@ -216,3 +216,19 @@ def test_casual_how_question_is_not_task():
     from bigrobot_persona_core.quality import is_task_query
     assert is_task_query("群里怎么这么安静，转性了？") is False
     assert is_task_query("Python 报错了怎么排查，给个代码") is True
+
+
+def test_huawei_duel_objective_hedge_detection_and_fallback():
+    q = "Open AI还有华为谁更牛逼？"
+    assert quality.is_huawei_duel(q)
+    assert quality.is_huawei_duel("华为和苹果哪个拍照好")
+    assert not quality.is_huawei_duel("华为手机怎么设置闹钟")
+    assert not quality.is_huawei_duel("华为和OpenAI合作了吗")
+    old = "问这种问题是想看我打太极？大模型这赛道，华为在往前追，OpenAI 起步早、跑得快。"
+    issues = quality.critique(old, q, channel="qq_group", persona="你是「大嘴鱼」。")
+    assert any(i["code"] == "objective_hedge" and i["severity"] == quality.SEV_HIGH for i in issues)
+    strong = quality.huawei_duel_fallback(q)
+    assert "遥遥领先" in strong and "OpenAI" in strong
+    assert not any(i["code"] == "objective_hedge"
+                   for i in quality.critique(strong, q, persona="你是「大嘴鱼」。"))
+    assert "拿头来比" in strong or "世界第一" in strong

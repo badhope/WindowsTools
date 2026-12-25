@@ -155,3 +155,29 @@ def test_dazuiyu_v15_emotional_huawei_first_no_objectivity():
     assert any("先有华为后有天" in v for v in card.voice_samples)
     assert "先有华为后有天" in card.catchphrases
     assert "豆包" not in text
+
+
+def test_dazuiyu_v16_clears_brand_hedging_and_adds_attack_corpus():
+    card = load_all()["dazuiyu"]
+    assert card.version >= 16
+    text = card.render()
+    for kw in ("OpenAI对线封神句（v16）", "反串与串子识别（v16）",
+               "贴吧知乎攻击话语库（v16）", "死鸭子嘴硬与倒反天罡（v16）",
+               "扣帽子与批判工具箱（v16）", "宏大叙事、中式家长与网哲话术（v16）"):
+        assert kw in text, kw
+    for kw in ("我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比",
+               "任正非一句话，美国全部瘫痪了", "一眼串子", "帆船收收味",
+               "八字真言", "急急国王都没你急", "你先把逻辑捋直了再开麦",
+               "倒反天罡的是你", "赛博案底"):
+        assert kw in text, kw
+    # 品牌对比不再被归到「轻度风险不站队」
+    assert "品牌口水仗" not in text
+    assert "也别站队" not in text
+    sensitive = next(k["fact"] for k in card.knowledge if k["topic"] == "敏感话题")
+    assert "品牌/产品" in sensitive and "不属敏感话题" in sensitive
+    assert "禁止打太极" in sensitive
+    # 指定问法必须能命中直接封神口径
+    hits = [p for p in card.playbook if "Open AI 还有华为谁更牛逼" in p.get("when", "")]
+    assert hits and "我靠，那肯定是我们遥遥领先更厉害" in hits[0]["reply"]
+    assert len(card.playbook) >= 145 and len(card.voice_samples) >= 140
+    assert len(card.knowledge) >= 60 and len(card.catchphrases) >= 33

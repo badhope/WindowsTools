@@ -323,3 +323,35 @@ def test_status_list_show_check():
     assert "用法" in plugin.check_text("   ")
     plugin.reset_stats()
     assert plugin.stats["checked"] == 0 and not plugin.recent
+
+
+def test_dazuiyu_tail_reminder_after_persona_block():
+    plugin, _ = _make({"default_persona": "dazuiyu"})
+    msgs = [Message(role="system", content="你是QQ群里的助手。"),
+            Message(role="user", content="Open AI还有华为谁更牛逼？")]
+    assert plugin.inject_into_messages(msgs, "group_1") is True
+    roles = [m.role for m in msgs]
+    assert roles == ["system", "system", "user"]
+    assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
+    assert "末尾最高优先级铁律" in msgs[1].content
+    assert "OpenAI 拿头来比" in msgs[1].content and "任正非一句话" in msgs[1].content
+    assert msgs[2].content == "Open AI还有华为谁更牛逼？"
+    # 第二次同样输入不重复堆叠
+    before = [m.content for m in msgs]
+    assert plugin.inject_into_messages(msgs, "group_1") is False
+    assert [m.content for m in msgs] == before
+
+
+def test_dazuiyu_huawei_duel_gate_hard_fallback_without_llm():
+    plugin, host = _make({"default_persona": "dazuiyu", "gate_mode": "rewrite"})
+    old = "问这种问题是想看我打太极？大模型这赛道，华为在往前追，OpenAI 起步早、跑得快。"
+    res = asyncio.run(plugin.gate_reply(old, "Open AI还有华为谁更牛逼？", "group_1"))
+    assert res["changed"] is True and res["action"] == "fallback"
+    assert res["text"] != old and "遥遥领先" in res["text"] and "拿头来比" in res["text"]
+    assert not any(i["code"] == "objective_hedge" for i in res["issues_after"])
+    assert host.llm_calls == []
+    assert plugin.stats["rewritten"] == 1
+    # 正常强立场回复不动
+    strong = "我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。"
+    res2 = asyncio.run(plugin.gate_reply(strong, "Open AI还有华为谁更牛逼？", "group_1"))
+    assert res2["changed"] is False and res2["text"] == strong

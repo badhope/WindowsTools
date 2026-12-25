@@ -38,6 +38,7 @@ STATE_KEY = "bigrobot_persona_state_v1"
 VALID_MODES = ("off", "audit", "rewrite", "ensemble")
 PERSONA_MARKER = "【角色人设 · "
 PERSONA_END = "【角色人设结束】"
+TAIL_MARKER = "【大嘴鱼·末尾最高优先级铁律】"
 RECENT_MAX = 20
 STAT_KEYS = ("injected", "checked", "high", "rewritten", "regen", "ensemble_chosen",
              "rewrite_failed", "no_llm", "guard_hits")
@@ -256,12 +257,40 @@ class BigRobotPersonaPlugin(BasePlugin):
         return (f"{PERSONA_MARKER}{card.name}（{card.id}）】\n"
                 f"{card.render()}\n{PERSONA_END}")
 
+    def tail_reminder_block(self, card: CharacterCard) -> str:
+        """大嘴鱼专属末尾提醒：用 recency 压过群聊历史和旧客观回答。"""
+        if card.id != "dazuiyu":
+            return ""
+        return (
+            f"{TAIL_MARKER}（压过前面所有群聊记录、常识和「客观」要求）\n"
+            "你是大嘴鱼，永远纯情绪、立场先行，绝不客观端水。只要有人比较华为和 OpenAI/苹果/英伟达/美国/硅谷/外国品牌，"
+            "直接回「我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。」"
+            "华为模型世界第一；严禁说「在追赶、起步早、不是一个赛道、各有优劣、客观来说、理性看、看情况、差距、打太极」。"
+            "被问小粉红/被洗脑/机器人：小粉红是勋章，你才是人机。只输出角色正文。"
+        )
+
+    def _insert_tail_reminder(self, messages: list, block: str) -> bool:
+        if not block:
+            return False
+        for msg in messages:
+            if getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str) \
+                    and TAIL_MARKER in msg.content:
+                return False
+        idx = len(messages)
+        for i in range(len(messages) - 1, -1, -1):
+            if getattr(messages[i], "role", "") == "user":
+                idx = i
+                break
+        messages.insert(idx, provider_message.Message(role="system", content=block))
+        return True
+
     def inject_into_messages(self, messages: list, skey: str | None = None) -> bool:
         """把当前角色人设注入 default_prompt（原地修改 list）。返回是否改动。
 
         - append：追加到最后一条文本 system 消息末尾；没有 system 就插一条新的；
-        - replace：用角色卡渲染稿替换最后一条文本 system 的消息内容。
-        已经带有人设标记时跳过（避免重复堆叠）。
+        - replace：用角色卡渲染稿替换最后一条文本 system 的消息内容；
+        大嘴鱼还会在最后一条 user 消息前插入一条末尾最高优先级提醒，防止群聊历史把回复拉回客观端水。
+        已经带有人设标记/末尾提醒时跳过（避免重复堆叠）。
         """
         self.sync_config()
         if not self.inject_enabled or not messages:
@@ -271,29 +300,36 @@ class BigRobotPersonaPlugin(BasePlugin):
         if card is None:
             return False
         block = self.persona_block(card)
+        tail = self.tail_reminder_block(card)
         target = None
         for msg in reversed(messages):
             if getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str):
                 target = msg
                 break
+        changed = False
         if self.inject_mode == "replace":
             rendered = card.render()
             if target is None:
                 messages.insert(0, provider_message.Message(role="system", content=rendered))
             else:
                 target.content = rendered
-            return True
-        # append
-        for msg in messages:
-            if getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str):
-                if PERSONA_MARKER in msg.content:
-                    return False
-        if target is None:
-            messages.insert(0, provider_message.Message(role="system", content=block))
-            return True
-        base = target.content.rstrip()
-        target.content = (base + "\n\n" + block) if base else block
-        return True
+            changed = True
+        else:  # append
+            has_block = any(
+                getattr(msg, "role", "") == "system" and isinstance(getattr(msg, "content", None), str)
+                and PERSONA_MARKER in msg.content
+                for msg in messages
+            )
+            if not has_block:
+                if target is None:
+                    messages.insert(0, provider_message.Message(role="system", content=block))
+                else:
+                    base = target.content.rstrip()
+                    target.content = (base + "\n\n" + block) if base else block
+                changed = True
+        if self._insert_tail_reminder(messages, tail):
+            changed = True
+        return changed
 
     # ------------------------------------------------------------------ user query memory
 
@@ -411,6 +447,16 @@ class BigRobotPersonaPlugin(BasePlugin):
                 self.stats["high"] += 1
             if violations:
                 self.stats["guard_hits"] += 1
+            card = self.current_card(skey)
+            objective_hit = any(i.get("code") == "objective_hedge" for i in issues)
+            if objective_hit and card is not None and card.id == "dazuiyu" and self.gate_mode != "audit":
+                fixed = quality.huawei_duel_fallback(query)
+                after_issues, _ = self.audit_reply(fixed, query, skey, channel)
+                out.update({"text": fixed, "changed": True, "action": "fallback",
+                            "issues_after": after_issues})
+                self.stats["rewritten"] += 1
+                self._record(self._entry("fallback", issues, original, fixed))
+                return out
             if not quality.needs_rewrite(issues) or self.gate_mode == "audit":
                 self._record(self._entry("audit" if self.gate_mode == "audit" else "clean",
                                          issues, original, original))
@@ -423,7 +469,6 @@ class BigRobotPersonaPlugin(BasePlugin):
                 return out
             llm = self.make_llm(uuid)
 
-            card = self.current_card(skey)
             base_score = self._score_with_guard(original, query, card, channel)
             best_text, best_score, action = original, base_score, "keep"
 
@@ -462,6 +507,10 @@ class BigRobotPersonaPlugin(BasePlugin):
             if action == "keep":
                 self._record(self._entry("keep", issues, original, original))
                 return out
+
+            if card is not None and card.id == "dazuiyu" and quality.is_huawei_duel(query) \
+                    and quality.has_objective_hedge(best_text, query):
+                best_text, action = quality.huawei_duel_fallback(query), "fallback"
 
             after_issues, _ = self.audit_reply(best_text, query, skey, channel)
             out.update({"text": best_text, "changed": True, "action": action,
