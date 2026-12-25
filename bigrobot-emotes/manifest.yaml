@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-emotes
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.3
+  version: 0.0.4
   description:
     en_US: 'QQ faces, emoji and meme library ported from BigRobot: renders [表情:name] / emoji / markdown into native Face and Plain components, picks real memes from a saved library via [表情包:keyword], splits long replies into human-like bursts, and exposes a search tool to the model.'
     zh_Hans: '从 BigRobot 移植的 QQ 表情与梗图库：把 [表情:名] / emoji / markdown 渲染成原生 QQ 表情组件，[表情包:关键词] 从收藏库挑真图发送，长回复拟人分段，并给模型提供梗图检索工具。'
@@ -109,9 +109,9 @@ spec:
         en_US: Auto laugh probability
         zh_Hans: 自动配大笑图概率
       description:
-        en_US: 'Probability (0-1) of attaching a Naiwa belly-laugh sticker to a casual reply without an explicit meme marker. Default 0.75.'
-        zh_Hans: '没有显式表情包标记的闲聊回复，自动补奶蛙捧腹大笑的概率（0-1），默认 0.75，越高越常发。'
-      default: 0.75
+        en_US: 'Probability (0-1) of attaching a Naiwa belly-laugh sticker to a casual reply without an explicit meme marker. Default 0.85.'
+        zh_Hans: '没有显式表情包标记的闲聊回复，自动补奶蛙捧腹大笑的概率（0-1），默认 0.85，越高越常发。'
+      default: 0.85
       required: false
     - name: emote_dir
       type: string

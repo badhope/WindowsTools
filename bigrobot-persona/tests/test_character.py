@@ -112,3 +112,18 @@ def test_dazuiyu_has_rich_everyday_scenarios():
     assert any("在吗" in p.get("when", "") for p in card.playbook)
     assert any("拿 offer" in p.get("when", "") for p in card.playbook)
     assert "豆包" not in card.render()
+
+
+def test_dazuiyu_v13_combat_persona_knowledge():
+    card = load_all()["dazuiyu"]
+    assert card.version >= 13
+    assert len(card.playbook) >= 115
+    assert len(card.voice_samples) >= 75
+    topics = {k.get("topic") for k in card.knowledge}
+    for t in ("倒打一耙（你也一样）", "死鸭子嘴硬", "倒反天罡", "阿Q精神胜利法",
+              "宏大叙事", "中式家长", "现代封建", "社会达尔文主义（口嗨版）",
+              "主义主义", "典孝急乐批麻蚌赢", "专业模式优先"):
+        assert t in topics, t
+    text = card.render()
+    assert "小粉红" in text and "基本盘" in text and "中医粉" in text
+    assert "豆包" not in text

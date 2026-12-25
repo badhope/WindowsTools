@@ -80,7 +80,7 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_parts = 3
         self.split_interval_s = 1.2
         self.auto_laugh_enabled = True
-        self.auto_laugh_prob = 0.75
+        self.auto_laugh_prob = 0.85
         self.emote_dir = ""
         self._last_queries: dict[str, str] = {}
 
@@ -99,7 +99,7 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_parts = _as_int(cfg.get("split_max_parts"), 3, 1, 5)
         self.split_interval_s = _as_float(cfg.get("split_interval_s"), 1.2, 0.0, 10.0)
         self.auto_laugh_enabled = _as_bool(cfg.get("auto_laugh_enabled"), True)
-        self.auto_laugh_prob = _as_float(cfg.get("auto_laugh_prob"), 0.75, 0.0, 1.0)
+        self.auto_laugh_prob = _as_float(cfg.get("auto_laugh_prob"), 0.85, 0.0, 1.0)
         self.emote_dir = str(cfg.get("emote_dir") or "").strip()
         self.library.base_dir = self.emote_dir
         self.library.max_items = _as_int(cfg.get("max_emotes"), 120, 1, 300)
@@ -306,8 +306,8 @@ class BigRobotEmotesPlugin(BasePlugin):
         if query and self._TASK_QUERY_RE.search(query):
             return out
         prob = self.auto_laugh_prob
-        if re.search(r"哈哈|笑死|小场面|不是我吹|遥遥领先|就这|绷不住|乐子|离谱|小丑", out):
-            prob = min(0.95, prob + 0.2)
+        if re.search(r"哈哈|笑死|小场面|不是我吹|遥遥领先|就这|绷不住|乐子|离谱|小丑|典|孝|急|赢|麻|蚌", out):
+            prob = min(0.98, prob + 0.13)
         if random.random() >= prob:
             return out
         return out.rstrip() + " [表情包:捧腹大笑]"
@@ -327,8 +327,10 @@ class BigRobotEmotesPlugin(BasePlugin):
             f"收藏库里有 {self.library.stats()['image']} 张可发送的梗图（其中奶蛙大笑/捧腹系列 {core_count} 张），"
             "可用 [表情包:关键词] 让系统挑一张发。"
             "\n【奶蛙捧腹大笑·招牌反应】群里闲聊、接梗、被逗笑、吐槽、损人、吹牛收尾、看乐子时，"
-            "高频配一张奶蛙大笑图：直接在句尾写 [表情包:捧腹大笑]（系统会随机挑一张奶蛙大笑图，不用先查工具）。"
-            "可以用的关键词：捧腹大笑、笑出声、憋笑、嘲讽、幸灾乐祸、圣诞；正常技术/医疗/求助长答不要强行配。"
+            "高频配一张奶蛙捧腹大笑图：群聊日常每 2-3 条回复至少配一次，接梗/嘲讽/看乐子时几乎每条都配；"
+            "直接在句尾写 [表情包:捧腹大笑]（系统会随机挑一张奶蛙捧腹大笑图，不用先查工具）。"
+            "可以用的关键词：捧腹大笑、狂笑、缺德笑、幸灾乐祸、嘲讽、憋笑、无语、滑稽、流汗黄豆、狗头保命、熊猫头；"
+            "注意发的是奶蛙，不是奶龙；正常技术/医疗/求助长答不要强行配。"
             "不要输出 markdown 星号/井号、不要写 CQ 码、不要贴图片路径；没把握的表情名不要用。"
         )
 
