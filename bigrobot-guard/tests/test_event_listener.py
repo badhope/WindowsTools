@@ -25,6 +25,13 @@ DEFAULT_CFG = {
     "output_guard_reply": "这个话题先聊到这吧。",
     "extra_injection_patterns": "",
     "extra_output_patterns": "",
+    "entry_guard_enabled": True,
+    "self_qq_id": "",
+    "bot_qq_ids": "",
+    "burst_window_s": 10,
+    "burst_max_triggers": 3,
+    "fast_reply_guard_enabled": False,
+    "fast_reply_window_s": 3.0,
 }
 
 
@@ -337,5 +344,75 @@ def test_filter_error_text_is_replaced_in_character():
         assert "rejected" not in ev.response_text
         assert "信号抽了一下" in ev.response_text
         assert plugin.stats["filter_leak_blocked"] == 1
+
+    asyncio.run(main())
+
+
+def test_entry_guard_drops_known_bot_qq_without_reply():
+    async def main():
+        plugin, listener, _ = await _make_env({"bot_qq_ids": "20002", "self_qq_id": "3876137118"})
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        ev = SimpleNamespace(
+            sender_id="20002",
+            launcher_id="10001",
+            message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("你好")],
+        )
+        ctx = FakeCtx(ev)
+        await on_msg(ctx)
+        assert ctx.prevented and ctx.postorder
+        assert ctx.replies == []
+        assert plugin.stats["bot_blocked"] == 1
+        assert plugin.loop_guard.mutes() == []
+
+    asyncio.run(main())
+
+
+def test_fast_reply_loop_mutes_on_second_trigger():
+    async def main():
+        plugin, listener, _ = await _make_env(
+            {
+                "self_qq_id": "3876137118",
+                "fast_reply_guard_enabled": True,
+                "fast_reply_window_s": 3.0,
+            }
+        )
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        plugin.loop_guard.record_outgoing("langbot:10001", None, "刚才那句是回你的")
+        results = []
+        for _ in range(2):
+            plugin.loop_guard.record_outgoing("langbot:10001", None, "刚才那句是回你的")
+            ev = SimpleNamespace(
+                sender_id="30003",
+                launcher_id="10001",
+                message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("你再说一遍")],
+            )
+            ctx = FakeCtx(ev)
+            await on_msg(ctx)
+            results.append(ctx.prevented)
+        assert results == [False, True], results
+        assert plugin.stats["fast_reply_muted"] == 1
+        assert plugin.loop_guard.mutes()[0]["reason"] == "fast_reply_loop"
+
+    asyncio.run(main())
+
+
+def test_flood_guard_drops_extra_triggers_in_group():
+    async def main():
+        plugin, listener, _ = await _make_env(
+            {"self_qq_id": "3876137118", "burst_max_triggers": 2, "burst_window_s": 10}
+        )
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        results = []
+        for sid in ("40001", "40002", "40003"):
+            ev = SimpleNamespace(
+                sender_id=sid,
+                launcher_id="10001",
+                message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("看看这个")],
+            )
+            ctx = FakeCtx(ev)
+            await on_msg(ctx)
+            results.append(ctx.prevented)
+        assert results == [False, False, True], results
+        assert plugin.stats["flood_dropped"] == 1
 
     asyncio.run(main())

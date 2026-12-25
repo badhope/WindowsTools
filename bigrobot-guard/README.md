@@ -2,22 +2,22 @@
 
 从自研 QQ 机器人 **BigRobot**（`badhope/bigrobot`）里挑出三件与平台无关、但最值钱的能力，移植成 LangBot 插件：
 
-1. **乒乓循环护栏** —— 两个机器人互道晚安 40 轮、纯烧钱的场景，第 4 轮就闭嘴。
+1. **入口闸门与乒乓循环护栏** —— 已知机器人 QQ 直接丢弃；同一对象在我们回复后几秒内连续两次 @/引用我们，第二次就静默（超速回球）；同一群短时间触发过多则丢弃，避免多人连 @ 打满 LLM 管线。
 2. **拟人发送节流** —— 打字延迟 + 群聊随机最小间隔 + 每小时上限，别秒回、别刷屏。
 3. **注入 / 泄露护栏** —— 输入拦越狱提示词，输出拦 system prompt / API Key 泄露。
 
-版本 `0.0.4`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
+版本 `0.0.6`，要求 LangBot ≥ 4.12.0，无第三方依赖（只用标准库 + LangBot 插件 SDK）。
 唯一申请的权限是 `storage.plugin`，用来把静默表存进插件存储、重启后继续生效。
 
 ---
 
 ## 安装
 
-**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.4.lbpkg`。
+**方式 A（推荐）**：LangBot WebUI → 插件 → 安装 → 上传 `dist/badhope-bigrobot-guard-0.0.6.lbpkg`。
 
 **方式 B**：把整个 `bigrobot-guard/` 目录放进 LangBot 的 `plugins/` 下，重启容器，在 WebUI 里启用。
 
-启用后进插件配置页，能看到下面 14 个配置项；默认值即推荐值。
+启用后进插件配置页，能看到下面的配置项；默认值即推荐值。
 
 ### 配置项
 
@@ -26,6 +26,13 @@
 | `loop_guard_enabled` | 开 | 乒乓循环护栏总开关 |
 | `loop_mute_minutes` | 30 | 同一 (群, 对方) 的基准静默时长；2 小时内再犯翻倍，最长 4 小时 |
 | `owner_ids` | 空 | 主人 QQ 号，逗号/空格分隔，**永不被循环护栏静默** |
+| `entry_guard_enabled` | 开 | 入口闸门总开关：机器人名单、超速回球、群防刷 |
+| `self_qq_id` | 空 | 机器人自己的 QQ 号，用于识别 @ 我们的消息 |
+| `bot_qq_ids` | 空 | 已知其他机器人 QQ，逗号/空格分隔；这些号的消息直接丢弃不回复 |
+| `burst_window_s` | 10 | 群防刷滑动窗口（秒） |
+| `burst_max_triggers` | 3 | 同一窗口内每群最多放行的 @/引用触发次数 |
+| `fast_reply_guard_enabled` | 开 | 超速回球熔断开关：同一对象连续两次秒回触发即静默 |
+| `fast_reply_window_s` | 3 | 我们回复后多少秒内的再次触发算“超速回球” |
 | `humanize_enabled` | 开 | 拟人发送节流总开关 |
 | `typing_cps` | 14 | 拟打字速度（字/秒），用来按回复长度算前缀延迟 |
 | `delay_cap_s` | 22 | 单条延迟上限（秒） |
@@ -49,6 +56,7 @@
 
 | 判据 | 条件（均为群聊） | 原因码 |
 |---|---|---|
+| 超速回球 | 同一对象在我们回复后 `fast_reply_window_s`（默认 3 秒）内再次 @/引用我们；第一次放行，连续第二次立刻静默（旧版要等到 12 条） | `fast_reply_loop` |
 | 道别复读 | 15 分钟内 ≥4 条收尾语（晚安/睡了/下线/装死…），其中 ≥3 条在回我们，平均间隔 <150s；看不到引用时放宽为 ≥6 条且平均间隔 <120s | `closing_loop` |
 | 回声复读 | 连续 3 条与我们的上一句 bigram 包含率 ≥0.35 | `echo_loop` |
 | 问题连发 | 10 分钟内 ≥6 条疑问句且平均间隔 <30s；或 ≥10 条且平均间隔 <60s | `question_flood` |
@@ -61,6 +69,12 @@
 
 > 关于「是否在回我们」：LangBot 的 aiocqhttp 适配器会给 `Quote` 组件填被引用消息原文；
 > 插件拿不到自己发出消息的 `message_id`，所以用「引用原文 == 我们上一句回复（或包含率 ≥0.5）」来判。
+
+### 入口闸门（事件：`GroupMessageReceived` / `PersonMessageReceived`，先于 LLM）
+
+- `bot_qq_ids` 名单内或等于 `self_qq_id` 的发送者消息直接丢弃，统计 `bot_blocked`，不回复。
+- 同一群在 `burst_window_s` 内 @/引用我们的消息超过 `burst_max_triggers` 条时，超出部分直接丢弃并计入 `flood_dropped`。
+- `fast_reply_guard_enabled` 开启时，`fast_reply_window_s` 内连续第二次触发判定为机器对刷，静默该对象并计入 `fast_reply_muted`。
 
 ### 2. 拟人发送节流（事件：`NormalMessageResponded`）
 
@@ -97,11 +111,11 @@
 ## 开发与验证
 
 ```bash
-# 单测（56 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
+# 单测（65 条，覆盖三道护栏 + EventListener 集成 + /guard 命令）
 cd bigrobot-guard && python3 -m pytest tests -q
 
 # 打包
-lbp build   # → dist/badhope-bigrobot-guard-0.0.4.lbpkg
+lbp build   # → dist/badhope-bigrobot-guard-0.0.6.lbpkg
 ```
 
 目录结构：

@@ -16,7 +16,7 @@ BigRobot 是基于 LangBot 社区版 v4.12.4 定制的群聊机器人工作台�
 
 ## 核心能力
 
-- **群聊护栏**：提示词注入拦截、系统提示/密钥泄露拦截、机器人乒乓循环检测、拟人发送节流。
+- **群聊护栏**：入口闸门（机器人 QQ 名单、群短时防刷、超速回球熔断）、机器人乒乓循环检测、提示词注入拦截、系统提示/密钥泄露拦截、拟人发送节流。
 - **动作风控**：31 个平台动作按 L0 / L1 / L2 风险分级，高危动作人工审批，SHA-256 审计哈希链。
 - **安全抓取**：`safe_fetch_url` 只允许公网 HTTP/HTTPS，拦截内网地址、云元数据、非 HTTP 协议与重定向绕过；`web_search` 提供必应 RSS 联网搜索。
 - **日常工具箱**：`get_weather` 实时天气与 1-3 天预报（Open-Meteo 免 Key）、`get_time` 当前时间、`calculate` 安全计算、`convert_units` 常用单位换算。
@@ -37,6 +37,7 @@ bigrobot-persona/     角色卡、人设注入与质量闸门插件
 bigrobot-tools/       天气、时间、计算、单位换算日常工具箱插件
 bigrobot-relations/   群友印象与认人记忆插件
 langbot-deploy/       定制后的 LangBot v4.12.4 应用源码
+scripts/              运维辅助脚本（WS 自愈等）
 brand/                BigRobot Logo 与图标源文件
 assets/emotes/        内置示例梗图
 docs/                 使用说明与界面截图
@@ -53,6 +54,13 @@ docs/                 使用说明与界面截图
 5. 在机器人设置中配置管理员，即可使用 `/guard`、`/actions`、`/persona`、`/emote`、`/webguard` 等命令。
 
 更详细的操作与命令说明见 [docs/USAGE.md](docs/USAGE.md)。
+
+## 运维脚本
+
+- `scripts/ws_heal.py`：OneBot 反向 WebSocket 自愈。LangBot 重启后若 NapCat 的 WS 客户端没有自动重连，本脚本通过 NapCat WebUI 的配置接口只把对应 `websocketClients` 开关关掉再打开，**不重启 NapCat、不影响 QQ 登录态**；10 分钟内最多自愈 3 次，QQ 未登录或 LangBot 不健康时只报告不动手。
+  - 只检查：`python3 scripts/ws_heal.py --check`
+  - 自动自愈：`python3 scripts/ws_heal.py`
+  - 可配合 systemd timer 每分钟巡检；默认读取 `/opt/bigrobot/napcat/rootfs/app/napcat/config/webui.json`，可用 `--webui-config`、`--health-url`、`--ws-port` 等参数覆盖。
 
 ## 插件列表
 

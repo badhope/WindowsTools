@@ -24,6 +24,7 @@ if _PLUGIN_ROOT not in sys.path:
 from langbot_plugin.api.definition.plugin import BasePlugin
 
 from bigrobot_guard_core.guardrail import compile_extra, detect_filter_leak, detect_hard_sensitive
+from bigrobot_guard_core.entry_guard import EntryGuard
 from bigrobot_guard_core.loop_guard import LoopGuard, reason_label
 from bigrobot_guard_core.throttle import (
     DEFAULT_DELAY_CAP,
@@ -90,6 +91,7 @@ class BigRobotGuardPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
         self.loop_guard = LoopGuard(None)
+        self.entry_guard = EntryGuard()
         self.throttle = GroupThrottle(
             min_gap=DEFAULT_GROUP_MIN_GAP,
             hourly_cap=DEFAULT_GROUP_HOURLY_CAP,
@@ -102,6 +104,9 @@ class BigRobotGuardPlugin(BasePlugin):
             "sensitive_blocked": 0,
             "filter_leak_blocked": 0,
             "hourly_cap_dropped": 0,
+            "bot_blocked": 0,
+            "flood_dropped": 0,
+            "fast_reply_muted": 0,
         }
         self._state_loaded = False
         self._storage_failed = False
@@ -109,6 +114,11 @@ class BigRobotGuardPlugin(BasePlugin):
         # 配置派生值（sync_config 会刷新）
         self.loop_guard_enabled = True
         self.owner_ids: set[str] = set()
+        self.entry_guard_enabled = True
+        self.self_qq_id = ""
+        self.bot_qq_ids: set[str] = set()
+        self.fast_reply_guard_enabled = True
+        self.fast_reply_window_s = 3.0
         self.humanize_enabled = True
         self.typing_cps = DEFAULT_TYPING_CPS
         self.delay_cap = DEFAULT_DELAY_CAP
@@ -139,6 +149,15 @@ class BigRobotGuardPlugin(BasePlugin):
         mute_minutes = _as_float(cfg.get("loop_mute_minutes"), 30.0)
         self.loop_guard.set_mute_seconds(max(1.0, mute_minutes) * 60.0)
         self.owner_ids = _parse_owner_ids(cfg.get("owner_ids"))
+
+        # 入口闸门：机器人名单 / 群内短时防刷 / 超速回球（机器人互聊入口熔断）
+        self.entry_guard_enabled = _as_bool(cfg.get("entry_guard_enabled"), True)
+        self.self_qq_id = str(cfg.get("self_qq_id") or "").strip()
+        self.bot_qq_ids = _parse_owner_ids(cfg.get("bot_qq_ids"))
+        self.entry_guard.window_s = max(1.0, _as_float(cfg.get("burst_window_s"), 10.0))
+        self.entry_guard.max_triggers = max(1, _as_int(cfg.get("burst_max_triggers"), 3))
+        self.fast_reply_guard_enabled = _as_bool(cfg.get("fast_reply_guard_enabled"), True)
+        self.fast_reply_window_s = max(0.2, _as_float(cfg.get("fast_reply_window_s"), 3.0))
 
         self.humanize_enabled = _as_bool(cfg.get("humanize_enabled"), True)
         self.typing_cps = max(1.0, _as_float(cfg.get("typing_cps"), DEFAULT_TYPING_CPS))
@@ -229,6 +248,14 @@ class BigRobotGuardPlugin(BasePlugin):
             f"· 乒乓循环护栏：{'开' if self.loop_guard_enabled else '关'}"
             f"（静默中 {len(mutes)} 个，基础 {_fmt_duration(self.loop_guard._mute_s)}）"
         )
+        if self.entry_guard_enabled:
+            lines.append(
+                f"· 入口闸门：开（机器人名单 {len(self.bot_qq_ids)} 个，本人 QQ {self.self_qq_id or '未配置'}；"
+                f"{self.entry_guard.window_s:g}s 内最多 {self.entry_guard.max_triggers} 次触发；"
+                f"超速回球 {'开' if self.fast_reply_guard_enabled else '关'}，窗口 {self.fast_reply_window_s:g}s 内连续 2 次）"
+            )
+        else:
+            lines.append("· 入口闸门：关")
         for m in mutes[:10]:
             chat_id = m["chat"].rsplit(":", 1)[-1]
             lines.append(
@@ -248,7 +275,8 @@ class BigRobotGuardPlugin(BasePlugin):
         )
         lines.append(
             "· 本轮统计：循环静默 {loop_muted} 次 / 注入拦截 {injection_blocked} 次 / "
-            "泄露拦截 {output_blocked} 次 / 超频丢弃 {hourly_cap_dropped} 次".format(**self.stats)
+            "泄露拦截 {output_blocked} 次 / 超频丢弃 {hourly_cap_dropped} 次 / "
+            "机器人消息拦截 {bot_blocked} 次 / 群刷屏丢弃 {flood_dropped} 次 / 超速回球静默 {fast_reply_muted} 次".format(**self.stats)
         )
         return "\n".join(lines)
 
@@ -276,4 +304,7 @@ class BigRobotGuardPlugin(BasePlugin):
             "sensitive_blocked": 0,
             "filter_leak_blocked": 0,
             "hourly_cap_dropped": 0,
+            "bot_blocked": 0,
+            "flood_dropped": 0,
+            "fast_reply_muted": 0,
         }

@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-guard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.5
+  version: 0.0.6
   description:
     en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
     zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
@@ -23,6 +23,76 @@ spec:
       - storage.plugin
     workspace_operations: []
   config:
+    - name: entry_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable entry guard
+        zh_Hans: 开启入口闸门
+      description:
+        en_US: 'Drop messages from known bot QQ IDs, mute peers that reply to us twice within a few seconds, and cap trigger messages per group in a short window.'
+        zh_Hans: '入口硬闸：丢弃已知机器人 QQ 的消息；超速连续回球两次直接静默；限制同一群短时间内 @/引用我们的触发次数，超限不进 LLM。'
+      default: true
+      required: true
+    - name: self_qq_id
+      type: string
+      label:
+        en_US: Bot own QQ ID
+        zh_Hans: 机器人自己的 QQ 号
+      description:
+        en_US: 'Used to recognize @mentions of this bot. Leave empty to rely on quote/reply detection only.'
+        zh_Hans: '用来识别消息是不是 @ 了我们；留空则只根据引用回复判断。'
+      default: ''
+      required: false
+    - name: bot_qq_ids
+      type: string
+      label:
+        en_US: Known bot QQ IDs (always ignored)
+        zh_Hans: 已知机器人 QQ 名单（直接忽略）
+      description:
+        en_US: 'Comma-separated QQ numbers of other bots. Their messages are dropped before the LLM and never answered.'
+        zh_Hans: '逗号或空格分隔的其他机器人 QQ 号；这些号发来的消息在进 LLM 前直接丢弃，不回复。'
+      default: ''
+      required: false
+    - name: burst_window_s
+      type: float
+      label:
+        en_US: Group burst window (seconds)
+        zh_Hans: 群防刷窗口（秒）
+      description:
+        en_US: 'Sliding window used to count trigger messages (@ us or quote us) per group.'
+        zh_Hans: '按群统计 @ 我们/引用我们的触发消息所用的滑动窗口。'
+      default: 10
+      required: false
+    - name: burst_max_triggers
+      type: integer
+      label:
+        en_US: Max triggers per group in window
+        zh_Hans: 窗口内每群最多触发次数
+      description:
+        en_US: 'Extra trigger messages in the same window are dropped silently; 1 means only one trigger per window.'
+        zh_Hans: '同一窗口内超过这个数量的触发消息直接丢弃；填 1 表示每窗口只放行一条。'
+      default: 3
+      required: false
+    - name: fast_reply_guard_enabled
+      type: boolean
+      label:
+        en_US: Enable fast-reply loop cut-off
+        zh_Hans: 开启超速回球熔断
+      description:
+        en_US: 'If the same peer sends a trigger message twice in a row within the window right after our reply, treat it as bot-to-bot loop and mute that peer.'
+        zh_Hans: '同一对象在我们回复后几秒内连续两次 @/引用我们，直接判定机器对刷并静默该对象（第一次放行，第二次熔断）。'
+      default: true
+      required: true
+    - name: fast_reply_window_s
+      type: float
+      label:
+        en_US: Fast-reply window (seconds)
+        zh_Hans: 超速回球窗口（秒）
+      description:
+        en_US: 'How soon after our reply a trigger counts as a fast reply.'
+        zh_Hans: '我们回复后多少秒内再次 @/引用算“超速回球”。'
+      default: 3
+      required: false
     - name: loop_guard_enabled
       type: boolean
       label:

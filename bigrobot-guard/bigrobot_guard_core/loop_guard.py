@@ -60,6 +60,7 @@ _REASON_TEXT = {
     "question_flood": "问题连发",
     "rapid_pingpong": "秒回连击",
     "trivial_loop": "极短连击",
+    "fast_reply_loop": "超速回球（疑似机器人互聊）",
     "bot_name": "昵称即机器人",
     "manual": "手动静默",
 }
@@ -79,6 +80,7 @@ class _PeerState:
     questions: list[tuple[float, bool]] = field(default_factory=list)
     turns: list[tuple[float, bool, int]] = field(default_factory=list)
     rapid: list[tuple[float, int]] = field(default_factory=list)
+    fast_triggers: list[float] = field(default_factory=list)
     trivial: int = 0
 
 
@@ -170,6 +172,9 @@ class LoopGuard:
         name: str = "",
         is_group: bool = True,
         reply_self: bool | None = None,
+        mentioned_self: bool = False,
+        fast_reply_enabled: bool = False,
+        fast_reply_window_s: float = 3.0,
     ) -> Verdict:
         """看一条入站消息；返回 muted=True 表示这条不该回。
 
@@ -204,6 +209,15 @@ class LoopGuard:
         echo = bool(prev) and len(body) >= 10 and containment(body, prev) >= 0.35
         bot_name = is_bot_name(name)
         latency = now - self._last_out_at[chat_key] if chat_key in self._last_out_at else None
+        # 超速回球：同一个人在我们回复后几秒内连续两次 @/引用我们。
+        # 真人偶尔秒回一次可以放行，连续两次按机器对刷熔断（下一次触发即静默）。
+        fast_trigger = bool(is_group and fast_reply_enabled and (reply_self or mentioned_self))
+        if fast_trigger and latency is not None and 0 <= latency <= max(0.2, float(fast_reply_window_s)):
+            st.fast_triggers.append(now)
+            while st.fast_triggers and now - st.fast_triggers[0] > 60.0:
+                st.fast_triggers.pop(0)
+        else:
+            st.fast_triggers.clear()
 
         item = (now, bool(reply_self))
         if is_closing(body):
@@ -256,6 +270,8 @@ class LoopGuard:
                 return self._mute(key, "question_flood", now)
             if len(st.questions) >= 10 and q_gap < 60:
                 return self._mute(key, "question_flood", now)
+        if is_group and len(st.fast_triggers) >= 2:
+            return self._mute(key, "fast_reply_loop", now)
         if is_group and len(st.rapid) >= WINDOW_RAPID:
             gaps = [b[0] - a[0] for a, b in zip(st.rapid, st.rapid[1:], strict=False)]
             lengths = [n for _, n in st.rapid]

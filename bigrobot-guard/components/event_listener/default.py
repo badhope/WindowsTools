@@ -53,6 +53,20 @@ def _find_quote(chain):
     return None
 
 
+def _is_at_us(plugin, chain) -> bool:
+    """消息里是否 @ 了我们自己的 QQ。"""
+    self_qq = str(getattr(plugin, "self_qq_id", "") or "")
+    if not self_qq:
+        return False
+    try:
+        for comp in chain or []:
+            if _ctype(comp) == "At" and str(getattr(comp, "target", "") or "") == self_qq:
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def _is_reply_to_us(plugin, chain, chat_key: str) -> bool:
     """这条群消息是不是在引用我们发的消息。
 
@@ -133,6 +147,20 @@ class DefaultEventListener(EventListener):
             return  # 主人不进本护栏
 
         chat_id = str(getattr(ev, "launcher_id", "") or "")
+        # 入口硬闸：本人 QQ 或已登记的机器人 QQ 发来的消息（含群聊/私聊）直接丢弃，不回复。
+        if plugin.entry_guard_enabled and sender_id and (
+            sender_id == plugin.self_qq_id or sender_id in plugin.bot_qq_ids
+        ):
+            plugin.stats["bot_blocked"] = plugin.stats.get("bot_blocked", 0) + 1
+            event_context.prevent_default()
+            event_context.prevent_postorder()
+            logger.info(
+                "bigrobot-guard: entry guard dropped bot message from %s in %s",
+                sender_id,
+                chat_id,
+            )
+            return
+
         chain = getattr(ev, "message_chain", None)
         text = _chain_text(chain)
         name = ""
@@ -143,6 +171,7 @@ class DefaultEventListener(EventListener):
 
         chat_key = f"{CHANNEL}:{chat_id}"
         reply_self = _is_reply_to_us(plugin, chain, chat_key) if is_group else False
+        mentioned_self = _is_at_us(plugin, chain) if is_group else False
         verdict = plugin.loop_guard.inspect(
             channel=CHANNEL,
             chat_id=chat_id,
@@ -151,20 +180,38 @@ class DefaultEventListener(EventListener):
             name=name,
             is_group=is_group,
             reply_self=reply_self,
+            mentioned_self=mentioned_self,
+            fast_reply_enabled=bool(plugin.entry_guard_enabled and plugin.fast_reply_guard_enabled),
+            fast_reply_window_s=plugin.fast_reply_window_s,
         )
-        if not verdict.muted:
+        if verdict.muted:
+            plugin.stats["loop_muted"] = plugin.stats.get("loop_muted", 0) + 1
+            if verdict.reason == "fast_reply_loop":
+                plugin.stats["fast_reply_muted"] = plugin.stats.get("fast_reply_muted", 0) + 1
+            event_context.prevent_default()
+            event_context.prevent_postorder()
+            await plugin.persist()
+            logger.info(
+                "bigrobot-guard: loop guard muted peer %s in %s (%s)",
+                sender_id,
+                chat_id,
+                verdict.reason,
+            )
             return
 
-        plugin.stats["loop_muted"] = plugin.stats.get("loop_muted", 0) + 1
-        event_context.prevent_default()
-        event_context.prevent_postorder()
-        await plugin.persist()
-        logger.info(
-            "bigrobot-guard: loop guard muted peer %s in %s (%s)",
-            sender_id,
-            chat_id,
-            verdict.reason,
-        )
+        # 群内短时防刷：只有 @ 我们或引用我们的触发型消息才计数；超限直接丢弃不进 LLM。
+        if plugin.entry_guard_enabled and is_group and (reply_self or mentioned_self):
+            if not plugin.entry_guard.allow_trigger(chat_id):
+                plugin.stats["flood_dropped"] = plugin.stats.get("flood_dropped", 0) + 1
+                event_context.prevent_default()
+                event_context.prevent_postorder()
+                logger.info(
+                    "bigrobot-guard: flood guard dropped trigger from %s in %s (%s per %ss)",
+                    sender_id,
+                    chat_id,
+                    plugin.entry_guard.max_triggers,
+                    plugin.entry_guard.window_s,
+                )
 
     # ------------------------------------------------------------------ 2) 注入护栏（输入侧）
 
