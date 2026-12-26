@@ -335,7 +335,7 @@ def test_dazuiyu_tail_reminder_inside_static_system_block():
     assert roles == ["system", "user"]
     assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
     assert "末尾最高优先级铁律" in msgs[0].content
-    assert "v19 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
+    assert "v20 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
     assert "OpenAI 拿头来比" in msgs[0].content and "任正非一句话" in msgs[0].content
     assert msgs[0].content.rstrip().endswith(PERSONA_END)
     assert msgs[1].content == "Open AI还有华为谁更牛逼？"

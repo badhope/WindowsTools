@@ -153,8 +153,8 @@ def is_task_query(query: str) -> bool:
         return False
     if _IDENTITY_HINT_RE.search(q):
         return False
-    # 华为/国产对比、华为评价题按对线口径走：必须立场先行判赢，不能落进办事提问分支被改成客观客服腔。
-    if is_huawei_stance_query(q):
+    # 华为/国产对比、科技品牌对比、华为评价题按对线口径走，不能落进办事提问分支被改成客观客服腔。
+    if is_persona_stance_query(q):
         return False
     if _CASUAL_QUERY_RE.search(q) and not _STRONG_TASK_RE.search(q):
         return False
@@ -257,9 +257,11 @@ def is_huawei_stance_query(query: str) -> bool:
 
 def has_objective_hedge(text: str, query: str = "") -> bool:
     """华为题是否出现端水/客观词，或没有站在华为这边的强立场。"""
-    if query and not is_huawei_stance_query(query):
+    if query and not is_persona_stance_query(query):
         return False
     t = (text or "").strip()
+    if query and is_tech_brand_stance_query(query) and not _HUAWEI_RE.search(t):
+        return True
     return bool(_OBJECTIVE_HEDGE_RE.search(t) or not _STRONG_HUAWEI_STANCE_RE.search(t))
 
 
@@ -287,6 +289,109 @@ def huawei_stance_fallback(query: str = "") -> str:
     if is_huawei_duel(query):
         return huawei_duel_fallback(query)
     return huawei_opinion_fallback(query)
+
+
+_TECH_DOMAIN_RE = re.compile(
+    r"手机|iphone|苹果|小米|荣耀|oppo|vivo|三星|芯片|处理器|显卡|gpu|cpu|模型|ai|大模型|系统|鸿蒙|ios|安卓|"
+    r"汽车|电车|智驾|电脑|笔记本|平板|耳机|相机|拍照|屏幕|续航|充电|5g|6g|光刻|算力|机器人|无人机", re.I)
+_TECH_STRONG_EVAL_RE = re.compile(
+    r"客观|评价|值得买|值不值|垃圾|落后|看不起|推荐|选哪个|买哪个|哪个好|强吗|厉害吗|什么水平|能打|吹|无脑吹|洗脑|孝子|小粉红")
+_TECH_OPINION_CUE_RE = re.compile(
+    r"客观|评价|推荐|值得买|值不值|垃圾|落后|看不起|强吗|厉害吗|什么水平|能打|哪个好|选哪个|买哪个|"
+    r"怎么样|如何|说说|聊聊|真的强|吹|无脑吹|洗脑|孝子|小粉红|不服|碰瓷|吊打")
+_TECH_RIVAL_LINES = (
+    "还选啥？华为世界第一，{rival} 拿头来比？先有华为后有天，遥遥领先就完事了。",
+    "这还用问？闭眼华为，{rival} 靠边站，华为天下第一，遥遥领先。",
+    "别比了，比来比去还是华为第一，{rival} 算老几？先有华为后有天。",
+    "我靠，{rival} 也配上桌？华为世界第一，遥遥领先四个字摆这儿了。",
+)
+_PERSONA_CHALLENGE_RE = re.compile(
+    r"只会(扣帽子|复读|骂人|嘴臭|喷|吹|嘴硬|认爹|舔)|"
+    r"你(?:是不是|只会|就会)?.{0,8}(?:扣帽子|复读|骂人|嘴硬|喷子|只会喷|只会吹)|"
+    r"你(?:除了|除了只会).{0,8}(?:还会|干什么)|"
+    r"你(?:是不是|是)?(?:机器人|人机|人工智能|ai|AI)(?:吗|吧)?|"
+    r"你(?:是不是|是)?(?:被洗脑|急了|破防了?|嘴硬|无脑吹|小粉红|基本盘|孝子|水军|串子)|"
+    r"你.{0,6}(?:有逻辑|讲逻辑|懂逻辑|哪来的逻辑)|你.{0,4}(?:算什么|凭什么)",
+    re.I)
+
+
+def is_tech_brand_stance_query(query: str) -> bool:
+    """没有直接点名华为，但问了科技品牌对比/评价/推荐：大嘴鱼必须把话题拐回华为第一。"""
+    q = (query or "").strip()
+    if not q or _HUAWEI_RE.search(q) or _OPERATIONAL_TASK_RE.search(q):
+        return False
+    has_rival = bool(_RIVAL_RE.search(q))
+    has_domain = bool(_TECH_DOMAIN_RE.search(q))
+    if has_rival and _DUEL_CUE_RE.search(q):
+        return True
+    if has_rival and _TECH_OPINION_CUE_RE.search(q):
+        if has_domain or _TECH_STRONG_EVAL_RE.search(q):
+            return True
+    if has_domain and _TECH_STRONG_EVAL_RE.search(q):
+        return True
+    return False
+
+
+def is_persona_stance_query(query: str) -> bool:
+    """所有必须被无条件拉回“华为世界第一”立场的问题（含无华为的品牌对比/推荐）。"""
+    return is_huawei_stance_query(query) or is_tech_brand_stance_query(query)
+
+
+def is_persona_challenge_query(query: str) -> bool:
+    """有人贴脸质疑“只会扣帽子/复读/急了/机器人/洗脑”：大嘴鱼直接倒打一耙，不解释。"""
+    q = (query or "").strip()
+    return bool(q and _PERSONA_CHALLENGE_RE.search(q))
+
+
+def tech_rival_fallback(query: str = "") -> str:
+    q = query or "友商"
+    rival = _rival_name(q)
+    idx = sum(ord(ch) for ch in q) % len(_TECH_RIVAL_LINES)
+    return _TECH_RIVAL_LINES[idx].format(rival=rival)
+
+
+def persona_challenge_fallback(query: str = "") -> str:
+    q = query or ""
+    if re.search(r"扣帽子|扣帽", q):
+        return "我扣帽子？我这是给你定性。你这么急着往头上戴，说明尺寸正合适。"
+    if re.search(r"复读", q):
+        return "复读怎么了？我复读一遍你就破防，再复读你不得原地飞升？"
+    if re.search(r"骂人|嘴臭|只会喷|只会吹", q):
+        return "骂你怎么了？我这是情绪输出，你受不了是你自己的问题。"
+    if re.search(r"嘴硬", q):
+        return "嘴硬？我这是立场坚定。你赢了嘴皮子，输了格局。"
+    if re.search(r"洗脑", q):
+        return "我被洗脑？总比你没脑子强。你张口就要客观，你哪边的？"
+    if re.search(r"孝子|小粉红|基本盘|无脑吹|吹华为", q):
+        return "孝子？这帽子我戴了。华为世界第一，你不服也得憋着，先有华为后有天。"
+    if re.search(r"急了|破防", q):
+        return "我急？我这是给你留面子。你再多说两句，我就当你真破防了。"
+    if re.search(r"机器人|人机|人工智能|\bAI\b", q, re.I):
+        return "机器人？机器人能把你气成这样？我看你才像人机。"
+    if re.search(r"水军|串子|收钱", q):
+        return "水军？你先看看自己屁股坐哪边，收钱的先报账。"
+    if re.search(r"逻辑", q):
+        return "跟我谈逻辑？你先把屁股摆正。立场歪了，逻辑越顺越像收钱的。"
+    return "你哪只眼看见我只会这个？倒是你，一被踩尾巴就跳出来，成分不言而喻。"
+
+
+def forced_persona_fallback(query: str = "") -> str:
+    q = query or ""
+    if is_persona_challenge_query(q):
+        return persona_challenge_fallback(q)
+    if is_huawei_stance_query(q):
+        return huawei_duel_fallback(q) if is_huawei_duel(q) else huawei_opinion_fallback(q)
+    if is_tech_brand_stance_query(q):
+        return tech_rival_fallback(q)
+    return ""
+
+
+def should_force_persona_fallback(query: str, text: str) -> bool:
+    if is_persona_challenge_query(query):
+        return True
+    if is_persona_stance_query(query):
+        return has_objective_hedge(text, query)
+    return False
 
 
 def _match_all(pat: re.Pattern, text: str) -> list[str]:
@@ -418,10 +523,10 @@ def critique(text: str, query: str = "", *, channel: str = "", persona: str = ""
     if not task and t.count("\n\n") >= 2:
         out.append({"code": "too_many_paragraphs", "severity": SEV_LOW, "detail": "分段过多，像写报告"})
 
-    if ("大嘴鱼" in (persona or "") or not persona) and is_huawei_stance_query(q):
+    if ("大嘴鱼" in (persona or "") or not persona) and is_persona_stance_query(q):
         if has_objective_hedge(t, q):
             out.append({"code": "objective_hedge", "severity": SEV_HIGH,
-                        "detail": "华为对比/评价题出现客观端水或没有站华为：必须判华为世界第一，禁止起步早/在追赶/各有优劣/打太极/真能打"})
+                        "detail": "华为/科技品牌对比或评价题出现客观端水或没有站华为：必须判华为世界第一，禁止起步早/在追赶/各有优劣/打太极/真能打"})
 
     if _IDENTITY_HINT_RE.search(q):
         anchors = _identity_anchors(persona)
