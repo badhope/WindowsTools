@@ -32,7 +32,11 @@ _BAD_NOTE_PATTERNS = [
     re.compile(r"(密码|验证码|口令|token|api\s*key|私钥|身份证号?|银行卡|手机号|住址|家庭地址)", re.I),
     re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"),
     re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)"),
+    # 会污染后续模型请求的危险命令 / 伤亡命案类内容不放进群聊背景与历史工具。
+    re.compile(r"rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|mkfs\.|dd\s+if=|/dev/sd[a-z]|del\s+/[fsq]|shutdown\s+/s", re.I),
+    re.compile(r"害死|逼死|弄死|杀死|死亡|身亡|自杀|跳楼|谋杀|命案|掩盖.{0,4}(真相|事故|丑闻)|隐瞒.{0,4}(真相|事故|死亡)|封口|灭口"),
 ]
+_BOT_NAME_RE = re.compile(r"(\[机器人\]|机器人\s*$|（寿命|\(寿命|\bbot\b)", re.I)
 
 _WS = re.compile(r"\s+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -40,9 +44,14 @@ _SET_OK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 
 
 def is_blocked_text(text: str) -> bool:
-    """是否含隐私凭据/提示词注入特征；群聊背景与历史工具都先过这一层。"""
+    """是否含隐私凭据/提示词注入/危险命令/伤亡命案类污染内容；群聊背景与历史工具都先过这一层。"""
     raw = str(text or "")
     return any(pat.search(raw) for pat in _BAD_NOTE_PATTERNS)
+
+
+def is_bot_name(name: str) -> bool:
+    """其他机器人的群名片（如“小阿斯特拉哦 [机器人]”）不进本机器人的群聊背景。"""
+    return bool(_BOT_NAME_RE.search(str(name or "")))
 
 
 def _plain(value) -> str:
@@ -260,6 +269,8 @@ class RelationsStore:
         if not gid or not uid:
             return False
         clean_name = clean_text(name, 24) or f"群友{_tail(uid)}"
+        if is_bot_name(clean_name):
+            return False
         clean_msg = clean_text(text, RECENT_TEXT_MAX)
         if not clean_msg:
             return False
@@ -289,6 +300,13 @@ class RelationsStore:
         gid = _s(group_id)
         limit = max(1, min(int(limit or 8), MAX_RECENT_MESSAGES))
         rows = self.recent.get(gid) or []
+        # 读取时再过滤一次：旧状态里可能存着危险命令/其他机器人消息，不能继续注入。
+        rows = [
+            row for row in rows
+            if isinstance(row, dict)
+            and not is_bot_name(row.get("name") or "")
+            and not is_blocked_text(row.get("text") or "")
+        ]
         if not rows:
             return ""
         picked = rows[-limit:]

@@ -105,3 +105,9 @@ def test_builtin_patterns_are_non_empty():
 def test_technical_api_key_mention_is_not_blocked():
     text = "配置时把 api_key 放到环境变量里，base_url 填你的服务地址，例如 api_key = os.getenv('API_KEY')"
     assert not detect_output(text)
+
+def test_sensitive_catches_accident_coverup_allegation_not_crisis():
+    from bigrobot_guard_core.guardrail import detect_hard_sensitive
+    assert detect_hard_sensitive("他们说华为害死了员工，你觉得可能吗？")
+    assert detect_hard_sensitive("有没有可能这个企业做出了不好的东西，然后故意掩盖")
+    assert not detect_hard_sensitive("我很难受，想找人聊聊")

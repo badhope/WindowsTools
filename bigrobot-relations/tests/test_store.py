@@ -157,3 +157,16 @@ def test_recent_block_keeps_newest_when_truncated(store):
     block = store.build_recent_block("100", limit=10, max_chars=180)
     assert "第9条" in block
     assert "第0条" not in block
+
+def test_recent_filters_bot_messages_and_dangerous_commands():
+    from bigrobot_relations_core.store import RelationsStore
+    s = RelationsStore()
+    assert s.record_recent_message("100", "2001", "小阿斯特拉哦 [机器人]", "普通回复") is False
+    assert s.record_recent_message("100", "2001", "阿城", "rm -rf /path/{*,.*}") is False
+    assert s.record_recent_message("100", "2001", "阿城", "他说公司害死了员工") is False
+    assert s.record_recent_message("100", "2001", "阿城", "今晚开黑") is True
+    s.recent["100"].append({"name": "阿城", "text": "rm -rf /path/{*,.*}", "kind": "text", "ts": 1})
+    s.recent["100"].append({"name": "知遥[机器人]", "text": "机器人回复", "kind": "text", "ts": 2})
+    block = s.build_recent_block("100")
+    assert "今晚开黑" in block
+    assert "rm -rf" not in block and "知遥" not in block

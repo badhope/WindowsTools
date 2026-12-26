@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from .store import clean_text, is_blocked_text
+from .store import clean_text, is_blocked_text, is_bot_name
 
 HISTORY_LIMIT_MAX = 100
 HISTORY_ITEM_MAX_CHARS = 180
@@ -91,9 +91,11 @@ def format_history_messages(
         text = _message_text(msg)
         if not text or is_blocked_text(text):
             continue
+        name = clean_text(_sender_name(msg), 24)
+        if is_bot_name(name):
+            continue
         ts = int(msg.get("time") or 0)
         stamp = time.strftime("%H:%M", time.localtime(ts)) if ts > 0 else ""
-        name = clean_text(_sender_name(msg), 24)
         lines.append(f"{stamp} {name}：{text}".strip())
 
     capped: list[str] = []

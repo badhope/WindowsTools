@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-relations
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.4
+  version: 0.0.5
   description:
     en_US: 'Peer impression memory for group chats: remembers member nicknames and the current speaker, gives each member a self-managed impression card and alias list, adds remember_peer and fetch_group_history (on-demand up to 100 messages) LLM tools, injects a compact peer-impression block plus up to 30 recent group-chat messages into the tail of the current user message (leaving the system prompt static for prompt caching), and adds a caller-name prefix so the bot can recognise and address people naturally.'
     zh_Hans: '群友印象与认人记忆：自动记群昵称/群名/当前说话人；每个群友可用 /印象 管理自己的印象卡和外号；提供 remember_peer 工具让模型在用户明确要求时落库；提供 fetch_group_history 工具按需拉取当前群最近最多 100 条群聊消息；记录并注入最近 30 条群聊短背景；每轮把群友印象与最近群聊背景注入当前用户消息尾部（不改 system 提示，保 prompt cache），并加群友称呼前缀，让大嘴鱼认得出人、接得上话。'

@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-guard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.11
+  version: 0.0.12
   description:
     en_US: 'Guard rails ported from BigRobot: bot-to-bot loop guard, human-like send pacing, and prompt-injection / leak guard for QQ group chats.'
     zh_Hans: '从 BigRobot 移植的群聊护栏：乒乓循环检测、拟人发送节流、提示词注入与泄露防护。'
@@ -129,9 +129,9 @@ spec:
         en_US: Enable timeout fallback
         zh_Hans: 开启超时兜底
       description:
-        en_US: 'If the model has not produced a reply after timeout_fallback_s seconds, send a short in-character nudge so the group knows the bot is not dead.'
-        zh_Hans: '模型超过 timeout_fallback_s 秒还没回复时，先发一句口语兜底，别让群里以为机器人死机；原回复若晚到仍会发出。'
-      default: true
+        en_US: 'If the model has not produced a reply after timeout_fallback_s seconds, send a short in-character nudge. Default off: replies that arrive late are already answered, a fake "retry" line only confuses the group.'
+        zh_Hans: '模型超过 timeout_fallback_s 秒还没回复时，先发一句口语兜底。默认关闭：模型通常只是慢几秒，先发「再说一遍」会让群友以为没回答。'
+      default: false
       required: true
     - name: timeout_fallback_s
       type: float
@@ -291,7 +291,7 @@ spec:
       description:
         en_US: 'In-character reply used when the model endpoint leaks an English moderation/filter error as message text.'
         zh_Hans: '上游端点把英文风控/内容过滤报错当正文吐出来时，替换成这句大嘴鱼口吻的话。'
-      default: '刚信号抽了一下，你再说一遍？'
+      default: '这题被风控拦了，换个问法。'
       required: false
     - name: extra_sensitive_patterns
       type: text

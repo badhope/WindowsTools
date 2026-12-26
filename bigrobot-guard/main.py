@@ -43,7 +43,7 @@ STATE_KEY = "bigrobot_guard_state_v1"
 DEFAULT_INJECTION_REPLY = "这个话题就到此为止吧。有别的想聊的，随时开口。"
 DEFAULT_OUTPUT_GUARD_REPLY = "这个话题先聊到这吧。"
 DEFAULT_SENSITIVE_REPLY = "这话题不在今天的发布会议程里，跳过。换点能聊的，聊吃的、聊技术、聊乐子都行。"
-DEFAULT_FILTER_LEAK_REPLY = "刚信号抽了一下，你再说一遍？"
+DEFAULT_FILTER_LEAK_REPLY = "这题被风控拦了，换个问法。"
 
 
 def _as_bool(value, default: bool) -> bool:
@@ -126,7 +126,7 @@ class BigRobotGuardPlugin(BasePlugin):
         self.busy_guard_enabled = True
         self.busy_timeout_s = 60.0
         self.busy_cooldown_s = 1.0
-        self.timeout_fallback_enabled = True
+        self.timeout_fallback_enabled = False
         self.timeout_fallback_s = 25.0
         self.timeout_fallback_reply = "卡了一下，你再说一遍？"
         self.pending_notice_enabled = True
@@ -176,7 +176,7 @@ class BigRobotGuardPlugin(BasePlugin):
         self.busy_guard_enabled = _as_bool(cfg.get("busy_guard_enabled"), True)
         self.busy_timeout_s = max(5.0, _as_float(cfg.get("busy_timeout_s"), 60.0))
         self.busy_cooldown_s = max(0.0, _as_float(cfg.get("busy_cooldown_s"), 1.0))
-        self.timeout_fallback_enabled = _as_bool(cfg.get("timeout_fallback_enabled"), True)
+        self.timeout_fallback_enabled = _as_bool(cfg.get("timeout_fallback_enabled"), False)
         self.timeout_fallback_s = max(0.05, _as_float(cfg.get("timeout_fallback_s"), 25.0))
         self.timeout_fallback_reply = str(cfg.get("timeout_fallback_reply") or "卡了一下，你再说一遍？").strip() or "卡了一下，你再说一遍？"
         self.pending_notice_enabled = _as_bool(cfg.get("pending_notice_enabled"), True)

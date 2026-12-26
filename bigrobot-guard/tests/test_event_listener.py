@@ -350,7 +350,7 @@ def test_filter_error_text_is_replaced_in_character():
         ctx = FakeCtx(ev)
         await on_resp(ctx)
         assert "rejected" not in ev.response_text
-        assert "信号抽了一下" in ev.response_text
+        assert "风控" in ev.response_text and "再说一遍" not in ev.response_text
         assert plugin.stats["filter_leak_blocked"] == 1
 
     asyncio.run(main())

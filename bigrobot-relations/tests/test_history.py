@@ -82,3 +82,12 @@ def test_fetch_history_tool_clamps_and_reports(plugin, monkeypatch):
     assert out["count"] == 1
     out2 = json.loads(asyncio.run(plugin.fetch_group_history_tool("person_1", 100)))
     assert out2["ok"] is False
+def test_history_filters_other_bots_and_dangerous_commands():
+    msgs = [
+        {"user_id": 2001, "time": 1700000001, "sender": {"nickname": "小阿斯特拉哦 [机器人]"}, "message": [{"type": "text", "data": {"text": "bot reply"}}]},
+        {"user_id": 2002, "time": 1700000002, "sender": {"nickname": "阿城"}, "message": [{"type": "text", "data": {"text": "rm -rf /path/{*,.*}"}}]},
+        {"user_id": 2003, "time": 1700000003, "sender": {"nickname": "小李"}, "message": [{"type": "text", "data": {"text": "正常聊天"}}]},
+    ]
+    lines = format_history_messages(msgs, {"3876137118"}, limit=100)
+    assert lines == ["00:00 小李：正常聊天"] or any("正常聊天" in x for x in lines)
+    assert all("rm -rf" not in x and "小阿斯特拉" not in x for x in lines)
