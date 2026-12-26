@@ -188,10 +188,10 @@ def test_dazuiyu_v18_unified_persona_no_legacy_modes():
 
 def test_dazuiyu_v24_rhetoric_knowledge_diversity():
     card = load_all()["dazuiyu"]
-    assert card.version >= 24
-    assert len(card.playbook) >= 175
-    assert len(card.voice_samples) >= 250
-    assert len(card.knowledge) >= 78
+    assert card.version >= 25
+    assert len(card.playbook) >= 184
+    assert len(card.voice_samples) >= 285
+    assert len(card.knowledge) >= 80
     topics = {k.get("topic") for k in card.knowledge}
     for t in ("扣帽子词库与四步法（v24）", "诡辩与谬误套路库（v24）",
               "阴阳怪气与抽象话术（v24）", "反问与查户口武器库（v24）",
@@ -205,3 +205,14 @@ def test_dazuiyu_v24_rhetoric_knowledge_diversity():
         if kw == "禁止连续":
             continue
         assert kw in text, kw
+
+
+def test_dazuiyu_v25_2026_buzzwords():
+    card = load_all()["dazuiyu"]
+    text = card.render()
+    for kw in ("夯爆了", "烧心", "词元", "手搓", "大结果", "一人公司",
+               "中式DNA觉醒", "幸福者退让", "奥德赛时期", "不吃压力"):
+        assert kw in text, kw
+    topics = {k.get("topic") for k in card.knowledge}
+    assert "2026 双榜年度热词（v25）" in topics
+    assert "2026 热词对线接法（v25）" in topics
