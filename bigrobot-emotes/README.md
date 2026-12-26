@@ -82,3 +82,4 @@ CQ→MessageChain（Face 的 `face_type` 必须是 `"face"`，否则 SDK `__str_
 - 补发气泡是后台 asyncio 任务，机器人进程重启会丢失未发完的后续气泡。
 - 本地图片读成 base64 上限 512KB；更大的图请用 URL。
 - 多个插件都监听 `NormalMessageResponded` 时，谁最后改写 `reply_message_chain` 谁生效；建议把本插件排在 `bigrobot-persona` 之后（人设闸门改文本，本插件负责把文本渲染成组件）。
+> **运行优先级注意**：线上的 `bigrobot-emotes` 在 `plugin_settings.priority` 里设为 `-10`，保证它在 `bigrobot-guard`（拟人延迟）和 `bigrobot-persona`（改写）之后执行。若优先级与它们相同或更高，补发的第二气泡会在 `NormalMessageResponded` 里抢跑，出现两段话前后颠倒。
