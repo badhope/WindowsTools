@@ -143,10 +143,30 @@ class DefaultEventListener(EventListener):
 
         ev = event_context.event
         sender_id = str(getattr(ev, "sender_id", "") or "")
+        chat_id = str(getattr(ev, "launcher_id", "") or "")
+        chain = getattr(ev, "message_chain", None)
+        text = _chain_text(chain)
+
+        # 群聊里没 @ 我们、也没引用我们的斜杠命令，直接当普通群聊丢弃：
+        # 不依赖 LangBot 的 command_settings，防止配置被重置后又把 /help 当命令接走。
+        if is_group and text.lstrip().startswith(("/", "／")):
+            chat_key = f"{CHANNEL}:{chat_id}"
+            reply_self = _is_reply_to_us(plugin, chain, chat_key)
+            mentioned_self = _is_at_us(plugin, chain)
+            if not (reply_self or mentioned_self):
+                plugin.stats["command_blocked"] = plugin.stats.get("command_blocked", 0) + 1
+                event_context.prevent_default()
+                event_context.prevent_postorder()
+                logger.info(
+                    "bigrobot-guard: blocked unmentioned group slash command from %s in %s",
+                    sender_id,
+                    chat_id,
+                )
+                return
+
         if sender_id in plugin.owner_ids:
             return  # 主人不进本护栏
 
-        chat_id = str(getattr(ev, "launcher_id", "") or "")
         # 入口硬闸：本人 QQ 或已登记的机器人 QQ 发来的消息（含群聊/私聊）直接丢弃，不回复。
         if plugin.entry_guard_enabled and sender_id and (
             sender_id == plugin.self_qq_id or sender_id in plugin.bot_qq_ids
@@ -161,8 +181,6 @@ class DefaultEventListener(EventListener):
             )
             return
 
-        chain = getattr(ev, "message_chain", None)
-        text = _chain_text(chain)
         name = ""
         try:
             name = getattr(ev.message_event.sender, "member_name", "") or ""

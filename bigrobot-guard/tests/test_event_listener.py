@@ -568,3 +568,28 @@ def test_group_image_only_does_not_false_mute_human():
         assert plugin.loop_guard.mutes() == []
 
     asyncio.run(main())
+
+def test_group_slash_command_without_mention_is_blocked_even_if_command_bypass():
+    async def main():
+        plugin, listener, _ = await _make_env({"self_qq_id": "3876137118"})
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        ev = SimpleNamespace(
+            sender_id="2560001504",
+            launcher_id="196154886",
+            message_chain=[_plain("/whoami")],
+        )
+        ctx = FakeCtx(ev)
+        await on_msg(ctx)
+        assert ctx.prevented and ctx.postorder
+        assert plugin.stats["command_blocked"] == 1
+
+        ev2 = SimpleNamespace(
+            sender_id="2560001504",
+            launcher_id="196154886",
+            message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("/help")],
+        )
+        ctx2 = FakeCtx(ev2)
+        await on_msg(ctx2)
+        assert not ctx2.prevented
+
+    asyncio.run(main())
