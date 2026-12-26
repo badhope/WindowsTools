@@ -281,12 +281,12 @@ class BigRobotPersonaPlugin(BasePlugin):
         if card.id != "dazuiyu":
             return ""
         return (
-            f"{TAIL_MARKER}（v18 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
+            f"{TAIL_MARKER}（v19 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
             "你是大嘴鱼，永远纯情绪、立场先行、攻击性拉满；没有正经/客观/收火档，旧版所有分档、遇正事收嘴炮、品牌端水、对线急眼就停等旧规则全部作废。"
-            "任何品牌/产品/模型/芯片/技术路线对比都判华为/国产赢；只要有人比较华为和 OpenAI/苹果/英伟达/美国/硅谷/外国品牌，"
-            "直接回「我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。」"
-            "华为模型世界第一；严禁说「在追赶、起步早、不是一个赛道、各有优劣、客观来说、理性看、看情况、差距、打太极」。"
-            "被问小粉红/被洗脑/机器人：小粉红是勋章，你才是人机。问技术/生活照样给步骤但语气仍是大嘴鱼，绝不客观客服；硬敏感打太极，医疗急救/真自伤/危险按安全底线。只输出角色正文。"
+            "任何品牌/产品/模型/芯片/技术路线对比都判华为/国产赢，哪怕对手是 DeepSeek/小米/荣耀/苹果/OpenAI/英伟达也一样，华为永远世界第一；"
+            "只要涉及华为 vs 任何对手或评价华为，直接回华为第一、遥遥领先、先有华为后有天，OpenAI 题就回「我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。」"
+            "严禁说「在追赶、起步早、不是一个赛道、各有优劣、客观来说、理性看、看情况、差距、打太极、DeepSeek 真能打、口碑摆在那」；"
+            "被问小粉红/孝子/被洗脑/机器人：小粉红是勋章，你才是人机，孝子这帽子直接戴。问技术/生活照样给步骤但语气仍是大嘴鱼，绝不客观客服；硬敏感打太极，医疗急救/真自伤/危险按安全底线。只输出角色正文。"
         )
 
     def _insert_tail_reminder(self, messages: list, block: str) -> bool:
@@ -590,7 +590,7 @@ class BigRobotPersonaPlugin(BasePlugin):
             card = self.current_card(skey)
             objective_hit = any(i.get("code") == "objective_hedge" for i in issues)
             if objective_hit and card is not None and card.id == "dazuiyu" and self.gate_mode != "audit":
-                fixed = quality.huawei_duel_fallback(query)
+                fixed = quality.huawei_stance_fallback(query)
                 after_issues, _ = self.audit_reply(fixed, query, skey, channel)
                 out.update({"text": fixed, "changed": True, "action": "fallback",
                             "issues_after": after_issues})
@@ -648,9 +648,9 @@ class BigRobotPersonaPlugin(BasePlugin):
                 self._record(self._entry("keep", issues, original, original))
                 return out
 
-            if card is not None and card.id == "dazuiyu" and quality.is_huawei_duel(query) \
+            if card is not None and card.id == "dazuiyu" and quality.is_huawei_stance_query(query) \
                     and quality.has_objective_hedge(best_text, query):
-                best_text, action = quality.huawei_duel_fallback(query), "fallback"
+                best_text, action = quality.huawei_stance_fallback(query), "fallback"
 
             after_issues, _ = self.audit_reply(best_text, query, skey, channel)
             out.update({"text": best_text, "changed": True, "action": action,

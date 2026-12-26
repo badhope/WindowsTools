@@ -228,6 +228,24 @@ def test_task_rewrite_prompt_is_v18_not_objective_helpdesk():
     assert "大嘴鱼" in prompt and "立场先行" in prompt and "华为/国产赢" in prompt
 
 
+def test_huawei_duel_includes_deepseek_and_any_rival():
+    q = "华为的模型还有deepseek哪个强大啊？"
+    assert quality.is_huawei_duel(q)
+    assert quality.is_huawei_duel("华为和小米哪个更强")
+    assert quality.is_huawei_duel("华为和苹果哪个拍照好")
+    assert quality.is_huawei_opinion_query("你是孝子吧？怎么看不起我华为？")
+    assert quality.is_huawei_opinion_query("客观评价一下华为")
+    assert quality.is_huawei_duel("华为和苹果比怎么样")
+    assert not quality.is_huawei_duel("华为手机怎么设置闹钟")
+    assert not quality.is_huawei_opinion_query("华为手机怎么设置闹钟")
+    assert not quality.is_huawei_duel("华为和OpenAI合作了吗")
+    assert quality.has_objective_hedge("DeepSeek 和华为盘古？论聊天写代码 DeepSeek 现在是真能打，口碑摆在那。", q)
+    fb = quality.huawei_stance_fallback(q)
+    assert "华为" in fb and "遥遥领先" in fb and "DeepSeek" in fb
+    assert "DeepSeek 真能打" not in fb
+    assert "孝子" in quality.huawei_stance_fallback("你是孝子吧？怎么看不起我华为？")
+
+
 def test_huawei_duel_objective_hedge_detection_and_fallback():
     q = "Open AI还有华为谁更牛逼？"
     assert quality.is_huawei_duel(q)

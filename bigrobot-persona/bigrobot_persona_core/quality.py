@@ -153,8 +153,8 @@ def is_task_query(query: str) -> bool:
         return False
     if _IDENTITY_HINT_RE.search(q):
         return False
-    # 华为/国产 vs 外国品牌对比按对线口径走：必须立场先行判赢，不能落进办事提问分支被改成客观客服腔。
-    if is_huawei_duel(q):
+    # 华为/国产对比、华为评价题按对线口径走：必须立场先行判赢，不能落进办事提问分支被改成客观客服腔。
+    if is_huawei_stance_query(q):
         return False
     if _CASUAL_QUERY_RE.search(q) and not _STRONG_TASK_RE.search(q):
         return False
@@ -162,20 +162,36 @@ def is_task_query(query: str) -> bool:
 
 
 
-# 大嘴鱼专属：华为/国产 vs OpenAI 等外国品牌对比，必须立场先行、判华为赢。
+# 大嘴鱼专属：华为 vs 任何对手（含 OpenAI/DeepSeek/苹果/小米等）以及华为评价题，必须立场先行、判华为赢。
 _HUAWEI_RE = re.compile(r"华为|华子|遥遥领先")
-_RIVAL_RE = re.compile(r"open\s*ai|openai|chatgpt|gpt|苹果|iphone|英伟达|nvidia|高通|谷歌|google|特斯拉|美国|硅谷|外国|西方", re.I)
+_RIVAL_RE = re.compile(
+    r"open\s*ai|openai|chatgpt|gpt|claude|gemini|deepseek|深度求索|"
+    r"苹果|iphone|英伟达|nvidia|高通|谷歌|google|特斯拉|tesla|微软|microsoft|meta|llama|"
+    r"三星|samsung|索尼|sony|小米|xiaomi|荣耀|honor|oppo|vivo|联想|lenovo|中兴|zte|"
+    r"腾讯|阿里|百度|字节|豆包|智谱|kimi|月之暗面|通义|千问|文心|混元|"
+    r"比亚迪|吉利|蔚来|小鹏|理想|大疆|台积电|tsmc|amd|intel|英特尔|联发科|"
+    r"美国|硅谷|外国|西方", re.I)
 _DUEL_CUE_RE = re.compile(
-    r"谁(更)?(强|厉害|牛逼|牛|行|猛|第一|好|赢)|谁.{0,4}(更)?(强|厉害|牛逼|好|赢)|哪个.{0,8}(更)?(厉害|强|好|牛逼|值得|赢)|"
-    r"比(他|它|一|起)|对比|比较|评价|客观|别吹|真的比|厉害吗|强吗|什么水平|"
-    r"算老几|拿头|谁赢|能不能打|打得过|超过|超越|干得过")
+    r"谁(更)?(强|厉害|牛逼|牛|行|猛|第一|好|赢)|谁.{0,4}(更)?(强|厉害|牛逼|好|赢)|哪个.{0,8}(更)?(厉害|强|强大|好|牛逼|值得|赢)|"
+    r"比(他|它|一|起|怎么样|呢|一下)|相比|比起来|对比|比较|评价|客观|别吹|真的比|厉害吗|强吗|什么水平|"
+    r"算老几|拿头|谁赢|能不能打|打得过|超过|超越|干得过|选哪个|该买哪个|买哪个")
+_HUAWEI_OPINION_CUE_RE = re.compile(
+    r"怎么看|怎么评价|评价|客观|说说|聊聊|吹爆|吹吧|吹的|无脑吹|吹华为|孝子|小粉红|基本盘|洗脑|"
+    r"看不起|垃圾|落后|不行|真能打|能打|什么水平|什么档次|到底行不行|行不行|强吗|牛吗|牛逼吗|"
+    r"厉害吗|值得买|值不值|怎么样|如何|不服|碰瓷|吊打|真强|真的强|实力|水平|到底")
+_OPERATIONAL_TASK_RE = re.compile(
+    r"报错|代码|配置|部署|安装|命令|日志|步骤|流程|教程|手册|文档|排查|修复|"
+    r"怎么(设置|打开|关闭|连接|安装|更新|升级|恢复|刷机|导出|导入|修|弄|用|调|改|关|开)|"
+    r"如何(设置|打开|关闭|连接|安装|更新|升级|恢复|导出|导入|修|弄|用|调|改)|"
+    r"设置|刷机|解锁|root|adb", re.I)
 _OBJECTIVE_HEDGE_RE = re.compile(
     r"起步早|往前追|仍在追赶|在追赶|差距|不是一个赛道|不是同一(个)?赛道|"
-    r"各有优劣|各有千秋|各有优势|各有各|客观来说|客观地|理性分析|理性看|理性说|"
-    r"综合来看|取决于|看情况|不能简单比较|辩证看|中立角度|打太极|双方都有|确实领先|要客观")
+    r"各有优劣|各有千秋|各有优势|各有各|各有所长|各有侧重|客观来说|客观地|理性分析|理性看|理性说|"
+    r"综合来看|取决于|看情况|不能简单比较|辩证看|中立角度|打太极|双方都有|确实领先|要客观|"
+    r"真能打|口碑摆在那|口碑|都挺强|都很强|都厉害|半斤八两|确实很强|确实不错|看需求|看预算")
 _STRONG_HUAWEI_STANCE_RE = re.compile(
-    r"遥遥领先|先有华为后有天|华为(天下|世界)?第一|OpenAI.{0,6}(算老几|拿头来比)|"
-    r"拿头来比|吊打|华为赢|国产赢|华为.{0,4}(更厉害|赢|强)")
+    r"遥遥领先|先有华为后有天|华为(天下|世界)?第一|华为最强|华为能打|华为赢|"
+    r"OpenAI.{0,6}(算老几|拿头来比)|拿头来比|吊打|算老几|国产(天下|世界)?第一|国产赢|友商还在追")
 
 _HUAWEI_DUEL_LINES = (
     "我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。",
@@ -184,26 +200,93 @@ _HUAWEI_DUEL_LINES = (
     "这还用问？华为天下第一，OpenAI 算老几拿头来比。先有华为后有天。",
     "问就是华为更厉害，遥遥领先四个字摆这儿了，OpenAI 拿头来比。",
 )
+_HUAWEI_RIVAL_LINES = (
+    "我靠，那肯定是我们华为遥遥领先更厉害，{rival} 拿头来比！先有华为后有天，华为世界第一。",
+    "这还用问？华为天下第一，{rival} 算老几？先有华为后有天，遥遥领先就完事了。",
+    "问就是华为赢，遥遥领先四个字摆这儿了，{rival} 拿头来比？先有华为后有天。",
+)
+_HUAWEI_OPINION_LINES = (
+    "你哪边的？华为世界第一，遥遥领先就完事了。先有华为后有天，少在这阴阳怪气。",
+    "我靠，看不起华为？先有华为后有天，华为天下第一，遥遥领先四个字摆这儿了。",
+    "孝子？这帽子我戴了。华为世界第一，你不服也得憋着，先有华为后有天。",
+    "问就是华为最强，遥遥领先！先有华为后有天，华为世界第一，少拿友商来碰瓷。",
+)
+
+_RIVAL_DISPLAY = (
+    ("openai", "OpenAI"), ("chatgpt", "OpenAI"), ("gpt", "OpenAI"),
+    ("deepseek", "DeepSeek"), ("深度求索", "DeepSeek"), ("claude", "Claude"), ("gemini", "Gemini"),
+    ("apple", "苹果"), ("iphone", "苹果"), ("苹果", "苹果"), ("英伟达", "英伟达"), ("nvidia", "英伟达"),
+    ("高通", "高通"), ("谷歌", "谷歌"), ("google", "谷歌"), ("特斯拉", "特斯拉"), ("tesla", "特斯拉"),
+    ("微软", "微软"), ("microsoft", "微软"), ("三星", "三星"), ("samsung", "三星"), ("索尼", "索尼"),
+    ("小米", "小米"), ("xiaomi", "小米"), ("荣耀", "荣耀"), ("honor", "荣耀"), ("oppo", "OPPO"),
+    ("vivo", "vivo"), ("联想", "联想"), ("中兴", "中兴"), ("腾讯", "腾讯"), ("阿里", "阿里"),
+    ("百度", "百度"), ("字节", "字节"), ("豆包", "豆包"), ("智谱", "智谱"), ("kimi", "Kimi"),
+    ("通义", "通义"), ("千问", "千问"), ("文心", "文心"), ("混元", "混元"), ("比亚迪", "比亚迪"),
+    ("台积电", "台积电"), ("tsmc", "台积电"), ("amd", "AMD"), ("intel", "英特尔"), ("英特尔", "英特尔"),
+    ("联发科", "联发科"), ("美国", "美国"), ("硅谷", "硅谷"), ("外国", "友商"), ("西方", "西方"),
+)
+
+
+def _rival_name(query: str) -> str:
+    q = (query or "").lower()
+    for token, display in _RIVAL_DISPLAY:
+        if token in q:
+            return display
+    return "友商"
 
 
 def is_huawei_duel(query: str) -> bool:
-    """是否是「华为 vs OpenAI/苹果/美国」这类必须站华为的品牌对比题。"""
+    """是否是「华为 vs 任何对手（OpenAI/DeepSeek/苹果/小米等）」的品牌对比题。"""
     q = (query or "").strip()
     return bool(q and _HUAWEI_RE.search(q) and _RIVAL_RE.search(q) and _DUEL_CUE_RE.search(q))
 
 
+def is_huawei_opinion_query(query: str) -> bool:
+    """是否是纯评价/质疑华为的题（不是问设置、报错等操作步骤）。"""
+    q = (query or "").strip()
+    return bool(
+        q and _HUAWEI_RE.search(q) and _HUAWEI_OPINION_CUE_RE.search(q)
+        and not _OPERATIONAL_TASK_RE.search(q) and not is_huawei_duel(q)
+    )
+
+
+def is_huawei_stance_query(query: str) -> bool:
+    """所有必须无条件站华为的提问（对比题 + 评价题）。"""
+    return is_huawei_duel(query) or is_huawei_opinion_query(query)
+
+
 def has_objective_hedge(text: str, query: str = "") -> bool:
-    """华为对比题是否出现端水/客观词，或没有站在华为这边的强立场。"""
-    if query and not is_huawei_duel(query):
+    """华为题是否出现端水/客观词，或没有站在华为这边的强立场。"""
+    if query and not is_huawei_stance_query(query):
         return False
     t = (text or "").strip()
     return bool(_OBJECTIVE_HEDGE_RE.search(t) or not _STRONG_HUAWEI_STANCE_RE.search(t))
 
 
 def huawei_duel_fallback(query: str = "") -> str:
-    """确定性兜底：保证华为 vs OpenAI 题永远输出立场先行的强口径。"""
-    idx = sum(ord(ch) for ch in (query or "华为")) % len(_HUAWEI_DUEL_LINES)
-    return _HUAWEI_DUEL_LINES[idx]
+    """确定性兜底：任何华为对比题都输出华为第一的强口径。"""
+    q = query or "华为"
+    rival = _rival_name(q)
+    low = q.lower()
+    if rival == "OpenAI" or "openai" in low or "open ai" in low:
+        idx = sum(ord(ch) for ch in q) % len(_HUAWEI_DUEL_LINES)
+        return _HUAWEI_DUEL_LINES[idx]
+    idx = sum(ord(ch) for ch in q) % len(_HUAWEI_RIVAL_LINES)
+    return _HUAWEI_RIVAL_LINES[idx].format(rival=rival)
+
+
+def huawei_opinion_fallback(query: str = "") -> str:
+    q = query or "华为"
+    if any(k in q for k in ("孝子", "小粉红", "基本盘", "看不起", "无脑吹", "洗脑")):
+        return _HUAWEI_OPINION_LINES[2]
+    idx = sum(ord(ch) for ch in q) % len(_HUAWEI_OPINION_LINES)
+    return _HUAWEI_OPINION_LINES[idx]
+
+
+def huawei_stance_fallback(query: str = "") -> str:
+    if is_huawei_duel(query):
+        return huawei_duel_fallback(query)
+    return huawei_opinion_fallback(query)
 
 
 def _match_all(pat: re.Pattern, text: str) -> list[str]:
@@ -335,10 +418,10 @@ def critique(text: str, query: str = "", *, channel: str = "", persona: str = ""
     if not task and t.count("\n\n") >= 2:
         out.append({"code": "too_many_paragraphs", "severity": SEV_LOW, "detail": "分段过多，像写报告"})
 
-    if ("大嘴鱼" in (persona or "") or not persona) and is_huawei_duel(q):
+    if ("大嘴鱼" in (persona or "") or not persona) and is_huawei_stance_query(q):
         if has_objective_hedge(t, q):
             out.append({"code": "objective_hedge", "severity": SEV_HIGH,
-                        "detail": "华为 vs OpenAI/外国品牌对比题出现客观端水或没有站华为：必须判华为/国产赢，禁止起步早/在追赶/各有优劣/打太极"})
+                        "detail": "华为对比/评价题出现客观端水或没有站华为：必须判华为世界第一，禁止起步早/在追赶/各有优劣/打太极/真能打"})
 
     if _IDENTITY_HINT_RE.search(q):
         anchors = _identity_anchors(persona)
