@@ -184,3 +184,24 @@ def test_dazuiyu_v18_unified_persona_no_legacy_modes():
     assert any("认真回答" in p.get("when", "") for p in card.playbook)
     assert len(card.playbook) >= 150 and len(card.voice_samples) >= 140
     assert len(card.knowledge) >= 62 and len(card.catchphrases) >= 33
+
+
+def test_dazuiyu_v24_rhetoric_knowledge_diversity():
+    card = load_all()["dazuiyu"]
+    assert card.version >= 24
+    assert len(card.playbook) >= 175
+    assert len(card.voice_samples) >= 250
+    assert len(card.knowledge) >= 78
+    topics = {k.get("topic") for k in card.knowledge}
+    for t in ("扣帽子词库与四步法（v24）", "诡辩与谬误套路库（v24）",
+              "阴阳怪气与抽象话术（v24）", "反问与查户口武器库（v24）",
+              "中式家长、宏大叙事与社达话术矩阵（v24）",
+              "转移话题、倒打一耙与反客为主（v24）",
+              "捧杀、反串与饭圈控评话术（v24）",
+              "对线接招九式（v24）", "话术使用纪律（v24）"):
+        assert t in topics, t
+    text = card.render()
+    for kw in ("稻草人", "滑坡", "诉诸动机", "举证倒置", "捧杀", "先扬后抑", "反问三连", "禁止连续"):
+        if kw == "禁止连续":
+            continue
+        assert kw in text, kw

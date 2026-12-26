@@ -239,7 +239,7 @@ def test_tech_rival_and_challenge_forced_fallbacks():
     for q in ("你是不是只会扣帽子？", "你是机器人吗？", "你是不是被洗脑了？", "你急了？", "你是孝子吧？怎么看不起我华为？"):
         assert quality.is_persona_challenge_query(q), q
         variants = quality.persona_challenge_variants(q)
-        assert len(variants) >= 4, (q, len(variants))
+        assert len(variants) >= 8, (q, len(variants))
         assert quality.forced_persona_fallback(q) in variants
     ident = "你是不是机器人？"
     assert len({quality.persona_challenge_fallback(ident, pick=i) for i in range(8)}) >= 5
