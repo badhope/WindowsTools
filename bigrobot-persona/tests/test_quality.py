@@ -236,9 +236,17 @@ def test_tech_rival_and_challenge_forced_fallbacks():
     assert quality.should_force_persona_fallback("OpenAI和DeepSeek谁更强？", "DeepSeek 国产的，肯定 DC 赢。OpenAI 算老几")
     fb = quality.forced_persona_fallback("OpenAI和DeepSeek谁更强？")
     assert "华为" in fb and "遥遥领先" in fb
-    for q, kw in [("你是不是只会扣帽子？","帽子"),("你是机器人吗？","机器人"),("你是不是被洗脑了？","没脑子"),("你急了？","破防"),("你是孝子吧？怎么看不起我华为？","孝子")]:
+    for q in ("你是不是只会扣帽子？", "你是机器人吗？", "你是不是被洗脑了？", "你急了？", "你是孝子吧？怎么看不起我华为？"):
         assert quality.is_persona_challenge_query(q), q
-        assert kw in quality.forced_persona_fallback(q), (q, quality.forced_persona_fallback(q))
+        variants = quality.persona_challenge_variants(q)
+        assert len(variants) >= 4, (q, len(variants))
+        assert quality.forced_persona_fallback(q) in variants
+    ident = "你是不是机器人？"
+    assert len({quality.persona_challenge_fallback(ident, pick=i) for i in range(8)}) >= 5
+    assert quality.should_force_persona_fallback(ident, "你才机器人，查户口呢？") is False
+    assert quality.should_force_persona_fallback(ident, "作为AI助手，我是一个机器人。") is True
+    assert quality.is_identity_challenge_query("你不会是 AI 吧")
+    assert quality.is_identity_challenge_query("你才是人机吧")
 
 
 def test_huawei_duel_includes_deepseek_and_any_rival():

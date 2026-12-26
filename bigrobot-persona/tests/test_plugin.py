@@ -7,6 +7,7 @@ import json
 from langbot_plugin.api.entities.builtin.provider.message import Message
 
 from bigrobot_persona_core.character import load_all
+from bigrobot_persona_core import quality
 from main import BigRobotPersonaPlugin, PERSONA_END, PERSONA_MARKER, STATE_KEY
 
 DEFAULT_CFG = {
@@ -335,7 +336,7 @@ def test_dazuiyu_tail_reminder_inside_static_system_block():
     assert roles == ["system", "user"]
     assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
     assert "末尾最高优先级铁律" in msgs[0].content
-    assert "v22 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
+    assert "v23 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
     assert "OpenAI 拿头来比" in msgs[0].content and "任正非一句话" in msgs[0].content
     assert msgs[0].content.rstrip().endswith(PERSONA_END)
     assert msgs[1].content == "Open AI还有华为谁更牛逼？"
@@ -417,3 +418,17 @@ def test_upstream_filter_leak_retry_falls_to_second_model():
     assert res["changed"] is True and res["action"] == "filter_retry"
     assert [c["uuid"] for c in host.llm_calls] == ["fallback-1", "fallback-2"]
     assert "ModelArts" in res["text"]
+
+
+def test_identity_challenge_keeps_natural_reply_and_rotates_fallback():
+    plugin, host = _make({"default_persona": "dazuiyu", "gate_mode": "rewrite"})
+    clean = "你才机器人呢，天天查户口，累不累？"
+    res = asyncio.run(plugin.gate_reply(clean, "你是不是机器人？", "group_id1"))
+    assert res["changed"] is False and res["text"] == clean
+    outs = []
+    for _ in range(5):
+        r = asyncio.run(plugin.gate_reply("作为AI助手，我是一个机器人。", "你是不是机器人？", "group_id1"))
+        assert r["changed"] is True and r["action"] == "fallback"
+        outs.append(r["text"])
+    assert len(set(outs)) > 1
+    assert all(x in quality.persona_challenge_variants("你是不是机器人？") for x in outs)

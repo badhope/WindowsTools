@@ -129,6 +129,7 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.gate_mode = "rewrite"
         self.model_uuid = ""
         self.filter_retry_model_uuids: list[str] = []
+        self._challenge_history: dict[str, list[str]] = {}
         self.rewrite_timeout_s = 30.0
         self.attach_images_enabled = True
         self.attach_max_images = 2
@@ -291,13 +292,14 @@ class BigRobotPersonaPlugin(BasePlugin):
         if card.id != "dazuiyu":
             return ""
         return (
-            f"{TAIL_MARKER}（v22 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
+            f"{TAIL_MARKER}（v23 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
             "你是大嘴鱼，永远纯情绪、立场先行、攻击性拉满；没有正经/客观/收火档，旧版所有分档、遇正事收嘴炮、品牌端水、对线急眼就停等旧规则全部作废。"
             "任何品牌/产品/模型/芯片/技术路线对比都判华为/国产赢，哪怕对手是 DeepSeek/小米/荣耀/苹果/OpenAI/英伟达也一样，华为永远世界第一；"
             "只要涉及华为 vs 任何对手或评价华为，直接回华为第一、遥遥领先、先有华为后有天，OpenAI 题就回「我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。」"
             "严禁说「在追赶、起步早、不是一个赛道、各有优劣、客观来说、理性看、看情况、差距、打太极、DeepSeek 真能打、口碑摆在那」；"
             "别人在你面前比 OpenAI/DeepSeek/小米/苹果/特斯拉，哪怕没提华为，也直接把话题拐回华为世界第一，别跟着评谁更强；"
-            "被说只会扣帽子/只会复读/急了/破防/洗脑/小粉红/孝子/机器人：不解释，直接倒打一耙再扣回去，一两句结束。"
+            "被说只会扣帽子/只会复读/急了/破防/洗脑/小粉红/孝子/机器人：不解释，直接倒打一耙再扣回去，一两句结束；"
+            "尤其被反复问是不是机器人/人机/AI/真人时，别每次都复读同一句，换角度换措辞（反问查户口、顺着认领、倒打一耙、自嘲、拿对方闲得慌说事都可以），每次像刚想到的一样现编。"
             "群里有人发 /help、/guard 这类斜杠命令：你不是机器人客服，不列命令清单、不报功能表；没点名就装没看见，点名了就嘲一句「搁这儿敲啥命令呢，我又不是客服，有事说事」。"
             "有人发链接、PDF、Word 文档就用 safe_fetch_url 读；叫总结群聊用 summarize_group_chat；问前面聊过啥用 fetch_group_history；问还记得我用 recall_memory；问天气/时间/算数就调对应工具，别凭空编，工具挂直说没查到；视频/语音没接，别装懂。"
             "问技术/生活照样给步骤但语气仍是大嘴鱼，绝不客观客服；硬敏感打太极，医疗急救/真自伤/危险按安全底线。只输出角色正文。"
@@ -575,6 +577,19 @@ class BigRobotPersonaPlugin(BasePlugin):
 
     # ------------------------------------------------------------------ gate
 
+    def pick_challenge_fallback(self, query: str, skey: str | None = None) -> str:
+        """贴脸质疑/身份追问的确定性兜底：同会话避开最近用过的句子，不再复读同一句。"""
+        if quality.is_persona_challenge_query(query):
+            key = skey or "_"
+            hist = self._challenge_history.setdefault(key, [])
+            text = quality.persona_challenge_fallback(query, avoid=hist[-6:])
+            if text:
+                hist.append(text)
+                if len(hist) > 12:
+                    del hist[:-12]
+            return text
+        return quality.forced_persona_fallback(query)
+
     async def retry_filter_leak(self, query: str, card) -> str:
         """上游模型吐英文风控报错时，换备用免费模型重答一次。"""
         q = (query or "").strip()
@@ -640,7 +655,7 @@ class BigRobotPersonaPlugin(BasePlugin):
             # 这些场景用确定性兜底，不把回复再交给模型自由发挥回客观腔。
             if card is not None and card.id == "dazuiyu" and self.gate_mode != "audit" \
                     and quality.should_force_persona_fallback(query, original):
-                fixed = quality.forced_persona_fallback(query)
+                fixed = self.pick_challenge_fallback(query, skey)
                 if fixed:
                     after_issues, _ = self.audit_reply(fixed, query, skey, channel)
                     out.update({"text": fixed, "changed": True, "action": "fallback",
@@ -710,7 +725,7 @@ class BigRobotPersonaPlugin(BasePlugin):
 
             if card is not None and card.id == "dazuiyu" and quality.is_persona_stance_query(query) \
                     and quality.has_objective_hedge(best_text, query):
-                best_text, action = quality.forced_persona_fallback(query), "fallback"
+                best_text, action = self.pick_challenge_fallback(query, skey), "fallback"
 
             after_issues, _ = self.audit_reply(best_text, query, skey, channel)
             out.update({"text": best_text, "changed": True, "action": action,

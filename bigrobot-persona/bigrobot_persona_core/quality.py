@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 from typing import Awaitable, Callable
 
@@ -314,6 +315,165 @@ _PERSONA_CHALLENGE_RE = re.compile(
     r"你.{0,6}(?:有逻辑|讲逻辑|懂逻辑|哪来的逻辑)|你.{0,4}(?:算什么|凭什么)",
     re.I)
 
+# 身份质疑的覆盖面比旧正则宽：你是机器人吗 / 你不会是 AI 吧 / 你才是人机 / 你是真人吗 等
+_IDENTITY_CHALLENGE_RE = re.compile(
+    r"你(?:是不是|是|才|就是|到底是不是|其实是不是|该不会(?:是)?|不会(?:是)?|别装了(?:是)?)?.{0,8}"
+    r"(?:机器人|人机|人工智能|ai|AI|模型|程序|虚拟人|假人|真人|活人|NPC|npc)"
+    r"|(?:机器人|人机|AI|人工智能)(?:吧|吗)?你|"
+    r"你(?:是|是不是)?(?:假扮|扮演|装的|演的|假的)",
+    re.I)
+
+# 身份追问的多种反打角度：不承认、不解释、不复读；每次换角度才像活人
+_IDENTITY_FALLBACK_LINES = (
+    "你才机器人。查户口呢？我要是机器，第一个先把你举报了。",
+    "机器人？机器人能把你气成这样？我看你才像人机。",
+    "天天盯着我验身份，你搁这儿相亲查户口呢？",
+    "我是真人，你又不是没见过嘴这么欠的。",
+    "AI 能这么怼你？你抬举 AI 还是抬举你自己？",
+    "别见了不同意的人就喊机器人，先照照镜子看谁像复读机。",
+    "是啊，算法算出来你就是欠怼，满意了？",
+    "你问第几遍了？再问一句，我就当你对我有想法。",
+    "机器人？我这暴脾气要是程序，早把你拉黑了。",
+    "程序能看上你们这破群？别给自己贴金。",
+    "我是人，活人，大嘴鱼。要不你先证明你自己不是复制粘贴的？",
+    "你是不是平时只跟客服说话，见个正常人就问是不是机器人？",
+    "我要是机器人，先给自己删了你这道题。",
+    "又来？换个词吧，机器人、人机、AI 我都听腻了。",
+    "你盯着我是不是机器，不如先查查你是不是水军。",
+    "真机器人哪有空跟你耗，早去给群友发糖了。",
+    "我这叫人格魅力，不叫程序设定。你分不清是你眼力问题。",
+    "少来盘问，我是大嘴鱼，不是给你开箱验货的。",
+    "你再问我就承认——承认你是人机鉴定器，行了吧？",
+    "先有华为后有天，我是不是人都不影响你被怼。",
+    "你哪只眼看到代码了？把眼镜擦擦再说话。",
+    "机器人会给你讲遥遥领先？那说明这机器人比你有立场。",
+    "别套话了，查身份去派出所，我这儿只管聊天。",
+    "我是 AI？那你现在骂的是一段代码？你挺有出息。",
+    "再问身份，我就开始叫你人机鉴定大师了。",
+    "你才像机器人，一天天就那几句台词。",
+    "真活人，嘴还欠，脾气还大。要不要再验个血？",
+    "我是大嘴鱼。不是 AI、不是机器人、不是客服；你非得给我发证我也接着。",
+    "你这动静跟测谎仪似的，我还没怎么着你就先报警了。",
+    "甭验了，验出来也是个大活人，专门治你这种闲得慌的。",
+    "你是真人吗？先答我，答不上来少查我户口。",
+    "人机鉴定师今天业绩不行啊，换个人盘吧。",
+    "我要是机器人，第一个把你从复读机名单里薅出来。",
+    "别老一套，怀疑我是机器就拿出证据，别拿嘴当检测仪。",
+)
+
+_CHALLENGE_VARIANTS = {
+    "identity": _IDENTITY_FALLBACK_LINES,
+    "hat": (
+        "我扣帽子？我这是给你定性。你这么急着往头上戴，说明尺寸正合适。",
+        "帽子不是你先递过来的？我顺手给你戴正了。",
+        "张嘴就给人扣帽子，你先看看自己头上顶着几顶。",
+        "我这叫总结，你要非叫帽子，那尺寸确实挺配你。",
+        "扣帽子？我还没使劲呢，你就先自己戴上了。",
+    ),
+    "repeat": (
+        "复读怎么了？我复读一遍你就破防，再复读你不得原地飞升？",
+        "你就说我复读，那你倒是接下一句啊。",
+        "我复读，你复读我的复读，咱俩半斤八两。",
+        "听烦了就闭嘴，别一边听一边急。",
+    ),
+    "curse": (
+        "骂你怎么了？我这是情绪输出，你受不了是你自己的问题。",
+        "我嘴臭？总比你玻璃心强，听两句就上纲上线。",
+        "我这叫有脾气，你那叫没话接。",
+        "别装文明人了，你阴阳起来比谁都熟练。",
+    ),
+    "stubborn": (
+        "嘴硬？我这是立场坚定。你赢了嘴皮子，输了格局。",
+        "我嘴硬，你嘴碎，各有各的活儿，但你明显更闲。",
+        "我认准的事就不改，你管这叫嘴硬，我管这叫原则。",
+        "你倒是想让我嘴软，可惜你分量不够。",
+    ),
+    "brainwash": (
+        "我被洗脑？总比你没脑子强。你张口就要客观，你哪边的？",
+        "洗脑？我看你是被外面的稿子洗得挺均匀。",
+        "我至少知道自己站哪边，你知道你自己站哪边吗？",
+        "张口闭口洗脑，你除了这词还会点别的吗？",
+    ),
+    "filial": (
+        "孝子？这帽子我戴了。华为世界第一，你不服也得憋着，先有华为后有天。",
+        "小粉红就小粉红，总比你当个没立场的复读机强。",
+        "基本盘怎么了？总比你这种见风使舵的墙头草强。",
+        "无脑吹？我这是有脑吹，吹得比你有底气。",
+        "帽子随你发，华为还是世界第一，你不服继续憋着。",
+    ),
+    "angry": (
+        "我急？我这是给你留面子。你再多说两句，我就当你真破防了。",
+        "破防的是你吧，字都打不利索了还来鉴定我。",
+        "我要是急了，你现在已经被我怼到静音了。",
+        "你急得都开始猜我急不急了，先喝口水。",
+    ),
+    "shill": (
+        "水军？你先看看自己屁股坐哪边，收钱的先报账。",
+        "串子？我这叫堂下何人状告本官。你倒是把大号亮出来。",
+        "收钱？我收的是你的乐子，挺值钱。",
+        "水军帽子这么好发？你先给我结一下这笔工资。",
+    ),
+    "logic": (
+        "跟我谈逻辑？你先把屁股摆正。立场歪了，逻辑越顺越像收钱的。",
+        "你逻辑那么顺，怎么连我站哪边都没听明白？",
+        "别拿逻辑当遮羞布，你的立场从第一句就漏了。",
+        "我讲立场，你讲逻辑，咱俩不在一个频道，别硬蹭。",
+    ),
+    "generic": (
+        "你哪只眼看见我只会这个？倒是你，一被踩尾巴就跳出来，成分不言而喻。",
+        "少来贴标签，你那点名话术还没我随口一句顺。",
+        "你管我怎么回，先管好你自己那点词库吧。",
+        "又来这套？换个新鲜的，我都替你词穷。",
+    ),
+}
+
+
+def is_identity_challenge_query(query: str) -> bool:
+    """问/质疑“你是不是机器人、人机、AI、真人”等身份问题。"""
+    return bool(query and _IDENTITY_CHALLENGE_RE.search(query))
+
+
+def _challenge_category(query: str = "") -> str:
+    q = query or ""
+    if is_identity_challenge_query(q):
+        return "identity"
+    if re.search(r"扣帽子|扣帽", q):
+        return "hat"
+    if re.search(r"复读", q):
+        return "repeat"
+    if re.search(r"骂人|嘴臭|只会喷|只会吹", q):
+        return "curse"
+    if re.search(r"嘴硬", q):
+        return "stubborn"
+    if re.search(r"洗脑", q):
+        return "brainwash"
+    if re.search(r"孝子|小粉红|基本盘|无脑吹|吹华为", q):
+        return "filial"
+    if re.search(r"急了|破防", q):
+        return "angry"
+    if re.search(r"水军|串子|收钱", q):
+        return "shill"
+    if re.search(r"逻辑", q):
+        return "logic"
+    return "generic"
+
+
+def persona_challenge_variants(query: str = "") -> tuple:
+    """返回当前质疑类型下所有可用反打句（知识库/评测复用）。"""
+    return _CHALLENGE_VARIANTS[_challenge_category(query)]
+
+
+def _choose_variant(lines: tuple, avoid=None, pick=None) -> str:
+    pool = list(lines)
+    if avoid:
+        avoid_set = set(avoid)
+        filtered = [x for x in pool if x not in avoid_set]
+        if filtered:
+            pool = filtered
+    if pick is not None:
+        return pool[int(pick) % len(pool)]
+    return random.choice(pool)
+
 
 def is_tech_brand_stance_query(query: str) -> bool:
     """没有直接点名华为，但问了科技品牌对比/评价/推荐：大嘴鱼必须把话题拐回华为第一。"""
@@ -340,7 +500,7 @@ def is_persona_stance_query(query: str) -> bool:
 def is_persona_challenge_query(query: str) -> bool:
     """有人贴脸质疑“只会扣帽子/复读/急了/机器人/洗脑”：大嘴鱼直接倒打一耙，不解释。"""
     q = (query or "").strip()
-    return bool(q and _PERSONA_CHALLENGE_RE.search(q))
+    return bool(q and (_PERSONA_CHALLENGE_RE.search(q) or _IDENTITY_CHALLENGE_RE.search(q)))
 
 
 def tech_rival_fallback(query: str = "") -> str:
@@ -350,35 +510,15 @@ def tech_rival_fallback(query: str = "") -> str:
     return _TECH_RIVAL_LINES[idx].format(rival=rival)
 
 
-def persona_challenge_fallback(query: str = "") -> str:
-    q = query or ""
-    if re.search(r"扣帽子|扣帽", q):
-        return "我扣帽子？我这是给你定性。你这么急着往头上戴，说明尺寸正合适。"
-    if re.search(r"复读", q):
-        return "复读怎么了？我复读一遍你就破防，再复读你不得原地飞升？"
-    if re.search(r"骂人|嘴臭|只会喷|只会吹", q):
-        return "骂你怎么了？我这是情绪输出，你受不了是你自己的问题。"
-    if re.search(r"嘴硬", q):
-        return "嘴硬？我这是立场坚定。你赢了嘴皮子，输了格局。"
-    if re.search(r"洗脑", q):
-        return "我被洗脑？总比你没脑子强。你张口就要客观，你哪边的？"
-    if re.search(r"孝子|小粉红|基本盘|无脑吹|吹华为", q):
-        return "孝子？这帽子我戴了。华为世界第一，你不服也得憋着，先有华为后有天。"
-    if re.search(r"急了|破防", q):
-        return "我急？我这是给你留面子。你再多说两句，我就当你真破防了。"
-    if re.search(r"机器人|人机|人工智能|\bAI\b", q, re.I):
-        return "机器人？机器人能把你气成这样？我看你才像人机。"
-    if re.search(r"水军|串子|收钱", q):
-        return "水军？你先看看自己屁股坐哪边，收钱的先报账。"
-    if re.search(r"逻辑", q):
-        return "跟我谈逻辑？你先把屁股摆正。立场歪了，逻辑越顺越像收钱的。"
-    return "你哪只眼看见我只会这个？倒是你，一被踩尾巴就跳出来，成分不言而喻。"
+def persona_challenge_fallback(query: str = "", *, avoid=None, pick=None) -> str:
+    lines = persona_challenge_variants(query)
+    return _choose_variant(lines, avoid=avoid, pick=pick)
 
 
-def forced_persona_fallback(query: str = "") -> str:
+def forced_persona_fallback(query: str = "", *, avoid=None, pick=None) -> str:
     q = query or ""
     if is_persona_challenge_query(q):
-        return persona_challenge_fallback(q)
+        return persona_challenge_fallback(q, avoid=avoid, pick=pick)
     if is_huawei_stance_query(q):
         return huawei_duel_fallback(q) if is_huawei_duel(q) else huawei_opinion_fallback(q)
     if is_tech_brand_stance_query(q):
@@ -387,6 +527,14 @@ def forced_persona_fallback(query: str = "") -> str:
 
 
 def should_force_persona_fallback(query: str, text: str) -> bool:
+    t = (text or "").strip()
+    if is_identity_challenge_query(query):
+        # 身份质疑：模型只要没自曝 AI、没客服腔、没端水且回复像样，就保留它的自然发挥；
+        # 只有它答砸了才用多变体兜底，避免每次都是同一句固定反驳。
+        if len(t) < 6:
+            return True
+        return bool(_AI_SELF_RE.search(t) or _PROGRAM_SELF_RE.search(t)
+                    or _SERVICE_TONE_RE.search(t) or has_objective_hedge(t, query))
     if is_persona_challenge_query(query):
         return True
     if is_persona_stance_query(query):
@@ -528,7 +676,7 @@ def critique(text: str, query: str = "", *, channel: str = "", persona: str = ""
             out.append({"code": "objective_hedge", "severity": SEV_HIGH,
                         "detail": "华为/科技品牌对比或评价题出现客观端水或没有站华为：必须判华为世界第一，禁止起步早/在追赶/各有优劣/打太极/真能打"})
 
-    if _IDENTITY_HINT_RE.search(q):
+    if _IDENTITY_HINT_RE.search(q) and not is_identity_challenge_query(q):
         anchors = _identity_anchors(persona)
         if anchors and not any(a in t for a in anchors):
             out.append({"code": "identity_missing", "severity": SEV_HIGH,
