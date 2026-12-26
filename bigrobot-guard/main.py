@@ -240,8 +240,6 @@ class BigRobotGuardPlugin(BasePlugin):
                     self.stats[k] = stats[k]
 
     async def persist(self, *, force: bool = False) -> None:
-        if self._storage_failed:
-            return
         if not force and not self.loop_guard.is_dirty():
             return
         payload = {
@@ -254,11 +252,14 @@ class BigRobotGuardPlugin(BasePlugin):
                 json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             )
             self.loop_guard.clear_dirty()
+            self._storage_failed = False
         except Exception as e:
+            first_fail = not self._storage_failed
             self._storage_failed = True
-            logger.warning(
-                "bigrobot-guard: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
-            )
+            if first_fail:
+                logger.warning(
+                    "bigrobot-guard: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
+                )
 
     # ------------------------------------------------------------------ ops
 

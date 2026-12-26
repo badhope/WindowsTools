@@ -292,8 +292,11 @@ class RelationsStore:
             stamp = time.strftime("%H:%M", time.localtime(ts)) if ts > 0 else ""
             prefix = f"{stamp} " if stamp else ""
             lines.append(f"{prefix}{row.get('name') or '群友'}：{row.get('text') or ''}")
-        block = "\n".join(lines)
         cap = max(120, min(int(max_chars or RECENT_INJECT_CHARS), 1500))
+        # 超长时从最旧的消息开始丢，保证最新几句群聊背景一直在。
+        while len("\n".join(lines)) > cap and len(lines) > 2:
+            lines.pop(1)
+        block = "\n".join(lines)
         if len(block) > cap:
             block = block[: max(0, cap - 1)].rstrip() + "…"
         return block
@@ -412,7 +415,10 @@ class RelationsStore:
         if key not in self.members:
             return False
         self.members.pop(key, None)
-        self.last_speaker.pop(self.skey_for(scope_id, not str(scope_id).startswith("person_")), None)
+        scope_id = _s(scope_id)
+        # 私聊的 skey 就是 person_<uid>；群聊才是 group_<gid>，不能把 person_ 再包一层。
+        skey = scope_id if scope_id.startswith("person_") else f"group_{scope_id}"
+        self.last_speaker.pop(skey, None)
         return True
 
     def add_group_note(self, group_id, note: str) -> tuple[bool, str]:

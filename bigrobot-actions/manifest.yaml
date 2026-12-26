@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-actions
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.7
+  version: 0.0.8
   description:
     en_US: 'Risk-tiered platform actions ported from BigRobot: an action registry with parameter whitelists (L0 read-only / L1 reversible / L2 destructive), mandatory human approval for destructive actions, and a tamper-evident SHA-256 audit chain.'
     zh_Hans: '从 BigRobot 移植的动作风控：动作注册表 + 参数白名单（L0 只读 / L1 可逆写 / L2 破坏性）、L2 强制人工审批、防篡改 SHA-256 审计哈希链。'

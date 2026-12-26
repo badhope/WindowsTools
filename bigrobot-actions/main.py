@@ -111,6 +111,7 @@ class BigRobotActionsPlugin(BasePlugin):
         self.service.set_policy(policy)
         self.service.approval_ttl_s = max(15, _as_int(cfg.get("approval_ttl_s"), 300))
         self.service.audit.max_entries = max(10, _as_int(cfg.get("max_audit_entries"), 2000))
+        self.service.audit.trim()
         self.auto_sync_group_card = _as_bool(cfg.get("auto_sync_group_card"), True)
         self.group_card_name = str(cfg.get("group_card_name") or "大嘴鱼").strip() or "大嘴鱼"
 
@@ -201,19 +202,20 @@ class BigRobotActionsPlugin(BasePlugin):
         return format_sync_result(res if res is not None else self._card_sync_state)
 
     async def persist(self, *, force: bool = False) -> None:
-        if self._storage_failed:
-            return
         payload = self.service.export_state()
         try:
             await self.set_plugin_storage(
                 STATE_KEY,
                 json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8"),
             )
+            self._storage_failed = False
         except Exception as e:
+            first_fail = not self._storage_failed
             self._storage_failed = True
-            logger.warning(
-                "bigrobot-actions: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
-            )
+            if first_fail:
+                logger.warning(
+                    "bigrobot-actions: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
+                )
 
     # ------------------------------------------------------------------ tool entry
 

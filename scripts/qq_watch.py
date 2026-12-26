@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import html as _html
 import json
 import os
 import shutil
@@ -86,11 +87,11 @@ def send_alert_email(status: dict, qr_path: Path | None) -> bool:
         html = (
             "<html><body><p>大嘴鱼 QQ 登录态掉了。</p>"
             f"<p>时间：{time.strftime('%Y-%m-%d %H:%M:%S')}<br>"
-            f"阶段：{status.get('loginPhase')}<br>"
-            f"错误：{status.get('loginError') or '无'}</p>"
+            f"阶段：{_html.escape(str(status.get('loginPhase') or ''))}<br>"
+            f"错误：{_html.escape(str(status.get('loginError') or '无'))}</p>"
             "<p>请用大嘴鱼 QQ（3876137118）扫下面这个码：</p>"
             '<p><img src="cid:qq-login-qr" alt="QQ login QR" width="300"></p>'
-            f"<p>登录链接：{status.get('qrcodeurl') or ''}</p></body></html>"
+            f"<p>登录链接：{_html.escape(str(status.get('qrcodeurl') or ''))}</p></body></html>"
         )
         msg.add_alternative(html, subtype="html")
         msg.get_payload()[1].add_related(data, maintype="image", subtype="png", cid="<qq-login-qr>")
@@ -136,6 +137,7 @@ def main() -> int:
             log("recovered: QQ 已重新在线")
         state["episode_offline_since"] = None
         state["last_alert_ts"] = 0
+        state["alert_count"] = 0
         state["last_seen_online_ts"] = now
         save_state(state)
         try:

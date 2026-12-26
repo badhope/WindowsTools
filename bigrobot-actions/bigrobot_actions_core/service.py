@@ -12,13 +12,12 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from .audit import AuditChain, canonical_payload
-from .authz import Decision, Policy, Principal, decide
+from .authz import Policy, Principal, decide
 from .redact import mask_value, summarize_for_approval, to_jsonable
 from .registry import (
     REGISTRY,

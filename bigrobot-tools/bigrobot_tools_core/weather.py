@@ -1,7 +1,6 @@
 """实时天气查询：Open-Meteo（免 Key），中文城市名自动地理编码。"""
 from __future__ import annotations
 
-import math
 import os
 from datetime import date
 

@@ -212,8 +212,6 @@ class BigRobotPersonaPlugin(BasePlugin):
             self.recent = deque([r for r in recent if isinstance(r, dict)][-RECENT_MAX:], maxlen=RECENT_MAX)
 
     async def persist(self, *, force: bool = False) -> None:
-        if self._storage_failed:
-            return
         if not force and not self._dirty:
             return
         payload = {
@@ -225,10 +223,13 @@ class BigRobotPersonaPlugin(BasePlugin):
         }
         try:
             await self.set_plugin_storage(STATE_KEY, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            self._storage_failed = False
             self._dirty = False
         except Exception as e:
+            first_fail = not self._storage_failed
             self._storage_failed = True
-            logger.warning("bigrobot-persona: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e)
+            if first_fail:
+                logger.warning("bigrobot-persona: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e)
 
     def _touch(self) -> None:
         self._dirty = True

@@ -26,13 +26,16 @@ def pick_qq_bot(bots: list[dict] | None, preferred: str = "") -> str:
 
 
 def normalize_group_ids(raw: typing.Any) -> list[str]:
-    """兼容 list/{"groups":[...]}/UserGroup 对象三种返回形态，返回去重后的群号列表。"""
+    """兼容 list / {"groups":[...]} / {"data":[...]} / UserGroup 对象三种返回形态，返回去重后的群号列表。"""
     if isinstance(raw, dict):
         items = raw.get("groups") or raw.get("data") or []
     elif isinstance(raw, (list, tuple)):
         items = raw
+    elif callable(getattr(raw, "model_dump", None)):
+        return normalize_group_ids(raw.model_dump())
     else:
-        items = []
+        obj_items = getattr(raw, "groups", None) or getattr(raw, "data", None) or []
+        items = obj_items if isinstance(obj_items, (list, tuple)) else []
     out: list[str] = []
     for item in items:
         if isinstance(item, dict):

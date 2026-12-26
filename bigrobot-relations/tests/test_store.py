@@ -142,3 +142,18 @@ def test_status_line(store):
     line = store.status_line()
     assert "3 张成员卡" in line
     assert "1 个群" in line
+
+
+def test_forget_private_removes_last_speaker(store):
+    store.remember_member("person_2001", "2001", "阿城")
+    store.set_last_speaker("person_2001", "2001", "阿城")
+    assert store.forget_member("person_2001", "2001") is True
+    assert "person_2001" not in store.last_speaker
+
+
+def test_recent_block_keeps_newest_when_truncated(store):
+    for i in range(10):
+        store.record_recent_message("100", "2001", "阿城", f"第{i}条" + "很长的背景内容" * 6)
+    block = store.build_recent_block("100", limit=10, max_chars=180)
+    assert "第9条" in block
+    assert "第0条" not in block

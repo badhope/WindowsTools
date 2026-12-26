@@ -32,6 +32,7 @@ def test_normalize_groups_handles_all_shapes():
     assert normalize_group_ids([SimpleNamespace(id=4), SimpleNamespace(group_id="5")]) == ["4", "5"]
     assert normalize_group_ids({"data": [{"group_id": 6}]}) == ["6"]
     assert normalize_group_ids(None) == []
+    assert normalize_group_ids(SimpleNamespace(groups=[{"group_id": 7}])) == ["7"]
 
 
 def test_login_and_response_helpers():

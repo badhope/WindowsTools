@@ -136,18 +136,19 @@ class BigRobotEmotesPlugin(BasePlugin):
                     self.stats[k] = stats[k]
 
     async def persist(self, *, force: bool = False) -> None:
-        if self._storage_failed:
-            return
         payload = {"library": self.library.export(), "stats": self.stats}
         try:
             await self.set_plugin_storage(
                 STATE_KEY, json.dumps(payload, ensure_ascii=False).encode("utf-8")
             )
+            self._storage_failed = False
         except Exception as e:
+            first_fail = not self._storage_failed
             self._storage_failed = True
-            logger.warning(
-                "bigrobot-emotes: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
-            )
+            if first_fail:
+                logger.warning(
+                    "bigrobot-emotes: 保存状态失败（是否未授予 storage.plugin 权限？）: %s", e
+                )
 
     # ------------------------------------------------------------------ reply pipeline
 
@@ -284,7 +285,16 @@ class BigRobotEmotesPlugin(BasePlugin):
                             parts.append(t)
                 query = " ".join(parts)
             break
-        self._last_queries[session_name] = query[:500]
+        query = query[:500]
+        # PromptPreProcessing 用 session_name，回复阶段通常用 launcher_type_launcher_id；
+        # 两个键都记上，避免 session_name 与 launcher key 不一致时拿不到用户问题。
+        keys = {session_name}
+        lt = str(getattr(event, "launcher_type", "") or "")
+        lid = str(getattr(event, "launcher_id", "") or "")
+        if lt and lid:
+            keys.add(f"{lt}_{lid}")
+        for key in keys:
+            self._last_queries[key] = query
         if len(self._last_queries) > 200:
             for key in list(self._last_queries)[:100]:
                 self._last_queries.pop(key, None)

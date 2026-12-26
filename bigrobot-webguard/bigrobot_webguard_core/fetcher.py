@@ -9,12 +9,13 @@ from __future__ import annotations
 import html as _html
 import os
 import re
-import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from typing import Callable, Optional
 from urllib.parse import urlencode, urljoin
 
 import httpx
+from defusedxml import ElementTree as DefusedET
+from lxml import html as lxml_html
 
 from . import url_guard
 from .url_guard import MAX_BYTES, MAX_REDIRECTS, UnsafeUrl
@@ -69,10 +70,16 @@ def _clamp_chars(value) -> int:
 
 
 def _html_to_text(raw: str) -> str:
-    text = re.sub(r"(?is)<(script|style|noscript|svg|template)[^>]*>.*?</\1>", " ", raw or "")
-    text = re.sub(r"(?is)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>|</section>|</article>", "\n", text)
-    text = re.sub(r"(?s)<[^>]+>", " ", text)
-    text = _html.unescape(text)
+    """HTML 片段 → 纯文本（用 lxml 解析，避免正则清洗在畸形 HTML 上丢正文）。"""
+    if not raw:
+        return ""
+    try:
+        doc = lxml_html.fromstring(raw)
+        for bad in doc.xpath("//script|//style|//noscript|//svg|//template"):
+            bad.drop_tree()
+        text = " ".join(t.strip() for t in doc.itertext() if t and t.strip())
+    except Exception:
+        text = _html.unescape(re.sub(r"<[^>]+>", " ", raw or ""))
     text = re.sub(r"[ \t\xa0\r]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -80,7 +87,7 @@ def _html_to_text(raw: str) -> str:
 
 
 def extract_main_text(raw: str) -> str:
-    """HTML → 正文。优先 trafilatura（若已安装），失败/未装时退回正则清洗。"""
+    """HTML → 正文。优先 trafilatura（生态正文抽取器），失败时退回 lxml 文本清洗。"""
     if not raw:
         return ""
     if "<" in raw:  # 纯 JSON / 纯文本不必过正文抽取
@@ -101,13 +108,16 @@ def extract_main_text(raw: str) -> str:
             pass
     return _html_to_text(raw)
 
-
 def extract_title(raw: str) -> str:
-    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw or "")
-    if not m:
+    if not raw:
         return ""
-    return re.sub(r"\s+", " ", _html.unescape(m.group(1))).strip()[:200]
-
+    try:
+        doc = lxml_html.fromstring(raw)
+        nodes = doc.xpath("//title")
+        title = nodes[0].text_content() if nodes else ""
+    except Exception:
+        return ""
+    return re.sub(r"\s+", " ", title).strip()[:200]
 
 def _charset_of(content_type: str) -> str:
     m = re.search(r"charset=([\w\-]+)", (content_type or "").lower())
@@ -270,15 +280,38 @@ async def search_web(
         async with httpx.AsyncClient(
             timeout=timeout,
             verify=_verify_option(),
-            follow_redirects=True,
+            follow_redirects=False,
             headers=_HEADERS,
             transport=transport,
         ) as client:
-            resp = await client.get(url)
-        if resp.status_code >= 400:
-            return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
-                    "error": f"搜索服务返回 HTTP {resp.status_code}"}
-        root = ET.fromstring(resp.content)
+            current, content = url, b""
+            for _hop in range(MAX_REDIRECTS + 1):
+                async with client.stream("GET", current) as resp:
+                    if resp.status_code in _REDIRECT_CODES:
+                        location = resp.headers.get("location") or ""
+                        if not location:
+                            return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                                    "error": "搜索服务重定向缺少 Location"}
+                        current = url_guard.check_url(urljoin(str(resp.url), location.strip()))
+                        continue
+                    if resp.status_code >= 400:
+                        return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                                "error": f"搜索服务返回 HTTP {resp.status_code}"}
+                    chunks, total = [], 0
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        if total + len(chunk) > MAX_BYTES:
+                            return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                                    "error": "搜索结果响应过大"}
+                        chunks.append(chunk)
+                        total += len(chunk)
+                    content = b"".join(chunks)
+                    break
+            else:
+                return {"ok": False, "query": q, "engine": "bing-rss", "results": [],
+                        "error": "搜索服务重定向过多"}
+        root = DefusedET.fromstring(content)
         out = []
         for item in root.findall("./channel/item"):
             title = (item.findtext("title") or "").strip()
@@ -294,7 +327,9 @@ async def search_web(
         return {"ok": True, "query": q, "engine": "bing-rss", "count": len(out), "results": out}
     except httpx.TimeoutException:
         return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": "搜索超时"}
-    except ET.ParseError:
+    except UnsafeUrl as exc:
+        return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": f"搜索重定向不能访问：{exc}"}
+    except DefusedET.ParseError:
         return {"ok": False, "query": q, "engine": "bing-rss", "results": [], "error": "搜索结果解析失败"}
     except httpx.HTTPError as exc:
         return {"ok": False, "query": q, "engine": "bing-rss", "results": [],

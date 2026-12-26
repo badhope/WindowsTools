@@ -14,7 +14,6 @@ from typing import Optional
 
 from .registry import (
     RISK_L0,
-    RISK_L1,
     RISK_L2,
     ActionSpec,
 )

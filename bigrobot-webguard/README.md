@@ -1,7 +1,7 @@
 # bigrobot-webguard — SSRF 安全网页抓取
 
 从 BigRobot 的 `core/url_guard.py` 与抓取工具边界移植、按 LangBot 插件形态重写的安全抓取插件
-（v0.0.1，插件名 `badhope/bigrobot-webguard`）。给 LLM 一个 `safe_fetch_url` 工具。
+（插件名 `badhope/bigrobot-webguard`）。给 LLM 一个 `safe_fetch_url` 工具。
 
 ## 拦住什么
 
@@ -13,14 +13,14 @@
 - **重定向**：手动逐跳跟随（最多 `max_redirects` 跳），每一跳都重新过 URL 检查；跳到内网/元数据地址立即中止。
 - **响应体**：流式读取、硬上限 `max_bytes`（超出截断并标记）；只接受文本类内容
   （`text/*`、`application/xhtml+xml`、`application/xml`、`application/json`）；HTTP ≥400 直接报错。
-- **正文抽取**：装了 `trafilatura` 就用它提正文，没装自动退回内置 HTML 清洗；标题单独提取；
+- **正文抽取**：`trafilatura` 提正文、`lxml` 解析标题与 HTML 文本（畸形 HTML 不再靠正则硬洗）；RSS 用 `defusedxml` 解析；
   编码按 charset → utf-8 → gb18030 兜底；按 `max_chars` 截断；超时/网络错误兜底返回错误，不抛异常。
 
 ## 安装与配置
 
 ```bash
 lbp install dist/badhope-bigrobot-webguard-0.0.1.lbpkg
-pip install httpx   # 插件依赖，见 requirements.txt；trafilatura 可选
+pip install -r requirements.txt   # httpx / trafilatura / defusedxml / lxml
 ```
 
 权限：无（不需要插件存储，也不调用宿主平台 API）。

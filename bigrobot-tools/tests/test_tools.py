@@ -16,6 +16,7 @@ def test_calculate_basic_and_safe():
     assert not calculate("__import__('os').system('id')")["ok"]
     assert not calculate("1/0")["ok"]
     assert not calculate("10**2000")["ok"]
+    assert not calculate("(-1)**0.5")["ok"]
 
 
 def test_convert_units():
@@ -25,6 +26,8 @@ def test_convert_units():
     assert convert_units(100, "c", "f")["result"] == 212
     assert convert_units(1, "gb", "mb")["result"] == 1024
     assert not convert_units(1, "kg", "km")["ok"]
+    assert not convert_units("nan", "m", "cm")["ok"]
+    assert convert_units(1, "亩", "m2")["result"] == 666.666667
 
 
 def test_time():

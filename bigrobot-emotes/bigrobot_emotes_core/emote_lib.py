@@ -37,7 +37,6 @@ EMOTE_SYNONYMS: dict[str, list[str]] = {
     "害羞": ["害羞", "脸红", "可爱"],
     "可爱": ["可爱", "猫", "猫娘", "撒娇"],
     "得意": ["得意", "傲娇", "叉腰", "比耶"],
-    "嘲讽": ["嘲讽", "得意", "坏笑", "鄙视"],
     "困": ["睡觉", "困", "打哈欠", "趴着"],
     "累": ["打哈欠", "趴着", "思考", "无语"],
     "晚安": ["打哈欠", "睡觉", "趴着", "微笑"],
@@ -66,7 +65,7 @@ EMOTE_SYNONYMS: dict[str, list[str]] = {
     "奶蛙": ["奶蛙", "捧腹大笑", "大笑"],
     "幸灾乐祸": ["幸灾乐祸", "指着你大笑", "嘲笑", "缺德笑", "看乐子"],
     "嘲笑": ["嘲笑", "嘲讽", "指着你大笑", "幸灾乐祸", "就这"],
-    "嘲讽": ["嘲讽", "嘲笑", "就这", "指着你大笑", "斜眼"],
+    "嘲讽": ["嘲讽", "嘲笑", "就这", "指着你大笑", "斜眼", "得意", "坏笑", "鄙视"],
     "憋笑": ["憋笑", "偷笑", "大笑"],
     "看戏": ["看戏", "吃瓜", "刷手机"],
     "看乐子": ["看乐子", "幸灾乐祸", "你已急哭", "吃瓜", "嘲讽"],
@@ -194,7 +193,7 @@ class EmoteLib:
         if not data or len(data) > MAX_DATA_LEN:
             return False, "data 为空或过长"
         key = (kind, data)
-        if any((it["kind"], it["data"]) == key for it in self.items[-50:]):
+        if any((it["kind"], it["data"]) == key for it in self.items):
             return False, "已在收藏库里（最近 50 条内去重）"
         self.items.append({"kind": kind, "summary": summary, "data": data, "group": group, "ts": time.time()})
         if len(self.items) > self.max_items:

@@ -47,10 +47,14 @@ class AuditChain:
         }
         self.next_id += 1
         self.entries.append(entry)
+        self.trim()
+        return entry
+
+    def trim(self) -> None:
+        """按 max_entries 裁剪最旧记录，并把被裁掉的最后一条 hash 设为新锚点。"""
         while len(self.entries) > self.max_entries:
             removed = self.entries.pop(0)
             self.anchor = removed["hash"]
-        return entry
 
     def verify(self) -> dict:
         """返回 {ok, checked, broken_at, reason}；从 anchor 起逐条重算。"""

@@ -142,17 +142,18 @@ class BigRobotRelationsPlugin(BasePlugin):
         self.store.load_dict(data)
 
     async def persist(self, *, force: bool = False) -> None:
-        if self._storage_failed:
-            return
         if not force and not self._dirty:
             return
         try:
             payload = json.dumps(self.store.to_dict(), ensure_ascii=False).encode("utf-8")
             await self.set_plugin_storage(STATE_KEY, payload)
+            self._storage_failed = False
             self._dirty = False
         except Exception as e:
+            first_fail = not self._storage_failed
             self._storage_failed = True
-            logger.warning("bigrobot-relations: 保存状态失败（是否未授予 storage.plugin？）: %s", e)
+            if first_fail:
+                logger.warning("bigrobot-relations: 保存状态失败（是否未授予 storage.plugin？）: %s", e)
 
     def _touch(self) -> None:
         self._dirty = True

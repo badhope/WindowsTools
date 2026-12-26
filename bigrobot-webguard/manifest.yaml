@@ -4,7 +4,7 @@ metadata:
   author: badhope
   name: bigrobot-webguard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.2
+  version: 0.0.3
   description:
     en_US: 'SSRF-hardened web tools ported from BigRobot: safe_fetch_url reads a public web page, web_search queries Bing RSS for fresh results; both keep network access bounded, checked, and LLM-friendly.'
     zh_Hans: '从 BigRobot 移植的联网工具：safe_fetch_url 安全抓取公网网页正文，web_search 用必应 RSS 搜最新信息；保留 SSRF 护栏、逐跳校验、响应体限长。'

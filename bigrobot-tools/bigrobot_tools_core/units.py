@@ -1,41 +1,85 @@
-"""常用单位换算：长度、重量、面积、体积、速度、数据量、时间、温度。"""
+"""常用单位换算：基于 Pint 的单位库与量纲校验（不再手写换算表）。
+
+支持长度、重量、面积、体积、速度、数据量、时间与温度，中文别名映射到 Pint 单位。
+"""
 from __future__ import annotations
 
-_ALIASES = {
-    "米": "m", "厘米": "cm", "毫米": "mm", "千米": "km", "公里": "km", "英寸": "inch",
-    "英尺": "ft", "码": "yd", "英里": "mile", "斤": "斤", "两": "两", "公斤": "kg",
-    "千克": "kg", "克": "g", "吨": "t", "磅": "lb", "盎司": "oz", "平方米": "m2",
-    "平方公里": "km2", "亩": "亩", "公顷": "hectare", "升": "l", "毫升": "ml",
-    "立方米": "m3", "节": "knot", "小时": "h", "分钟": "min", "秒": "s", "天": "day",
+import math
+
+import pint
+
+_UREG = pint.UnitRegistry()
+for _definition in (
+    "jin = 0.5 * kilogram",
+    "liang = 0.05 * kilogram",
+    "mu = (2000 / 3) * meter ** 2",
+    "li = 500 * meter",
+    "chi = (1 / 3) * meter",
+    "cun = (1 / 30) * meter",
+):
+    _UREG.define(_definition)
+
+# 归一化单位名 -> (展示用量纲, Pint 单位表达式)
+_UNITS: dict[str, tuple[str, str]] = {
+    # 长度
+    "mm": ("length", "mm"), "毫米": ("length", "mm"),
+    "cm": ("length", "cm"), "厘米": ("length", "cm"),
+    "m": ("length", "m"), "米": ("length", "m"),
+    "km": ("length", "km"), "千米": ("length", "km"), "公里": ("length", "km"),
+    "inch": ("length", "inch"), "英寸": ("length", "inch"),
+    "ft": ("length", "ft"), "英尺": ("length", "ft"),
+    "yd": ("length", "yd"), "码": ("length", "yd"),
+    "mile": ("length", "mile"), "英里": ("length", "mile"),
+    "里": ("length", "li"), "尺": ("length", "chi"), "寸": ("length", "cun"),
+    # 重量
+    "mg": ("mass", "mg"), "毫克": ("mass", "mg"),
+    "g": ("mass", "g"), "克": ("mass", "g"),
+    "kg": ("mass", "kg"), "公斤": ("mass", "kg"), "千克": ("mass", "kg"),
+    "t": ("mass", "tonne"), "吨": ("mass", "tonne"),
+    "斤": ("mass", "jin"), "两": ("mass", "liang"),
+    "lb": ("mass", "lb"), "磅": ("mass", "lb"),
+    "oz": ("mass", "oz"), "盎司": ("mass", "oz"),
+    # 面积
+    "cm2": ("area", "cm**2"), "平方厘米": ("area", "cm**2"),
+    "m2": ("area", "m**2"), "平方米": ("area", "m**2"),
+    "km2": ("area", "km**2"), "平方公里": ("area", "km**2"),
+    "亩": ("area", "mu"), "hectare": ("area", "hectare"), "公顷": ("area", "hectare"),
+    # 体积
+    "ml": ("volume", "ml"), "毫升": ("volume", "ml"),
+    "l": ("volume", "L"), "升": ("volume", "L"),
+    "m3": ("volume", "m**3"), "立方米": ("volume", "m**3"),
+    "gallon": ("volume", "gallon"), "加仑": ("volume", "gallon"),
+    # 速度
+    "m/s": ("speed", "m/s"), "米每秒": ("speed", "m/s"),
+    "km/h": ("speed", "km/h"), "kph": ("speed", "km/h"), "公里每小时": ("speed", "km/h"),
+    "mph": ("speed", "mph"),
+    "knot": ("speed", "knot"), "节": ("speed", "knot"),
+    # 数据量（沿用 1024 进制）
+    "b": ("data", "byte"), "字节": ("data", "byte"),
+    "kb": ("data", "KiB"), "千字节": ("data", "KiB"),
+    "mb": ("data", "MiB"), "兆字节": ("data", "MiB"),
+    "gb": ("data", "GiB"), "吉字节": ("data", "GiB"),
+    "tb": ("data", "TiB"), "太字节": ("data", "TiB"),
+    # 时间
+    "ms": ("time", "ms"), "毫秒": ("time", "ms"),
+    "s": ("time", "s"), "秒": ("time", "s"),
+    "min": ("time", "min"), "分钟": ("time", "min"),
+    "h": ("time", "h"), "小时": ("time", "h"),
+    "day": ("time", "day"), "天": ("time", "day"),
+    # 温度
+    "c": ("temperature", "degC"), "℃": ("temperature", "degC"), "摄氏度": ("temperature", "degC"),
+    "f": ("temperature", "degF"), "℉": ("temperature", "degF"), "华氏度": ("temperature", "degF"),
+    "k": ("temperature", "kelvin"), "开尔文": ("temperature", "kelvin"),
 }
-_TABLE = {
-    "length": {
-        "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0, "inch": 0.0254,
-        "ft": 0.3048, "yd": 0.9144, "mile": 1609.344, "里": 500.0, "尺": 1 / 3, "寸": 1 / 30,
-    },
-    "mass": {
-        "mg": 1e-6, "g": 0.001, "kg": 1.0, "t": 1000.0, "斤": 0.5, "两": 0.05,
-        "lb": 0.45359237, "oz": 0.028349523125,
-    },
-    "area": {
-        "cm2": 1e-4, "m2": 1.0, "km2": 1e6, "亩": 2000 / 3, "hectare": 10000.0,
-    },
-    "volume": {"ml": 0.001, "l": 1.0, "m3": 1000.0, "gallon": 3.785411784},
-    "speed": {"m/s": 1.0, "km/h": 1 / 3.6, "mph": 0.44704, "knot": 0.514444},
-    "data": {"b": 1.0, "kb": 1024.0, "mb": 1024.0 ** 2, "gb": 1024.0 ** 3, "tb": 1024.0 ** 4},
-    "time": {"ms": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0, "day": 86400.0},
-}
-_TEMP_ALIASES = {"c": "c", "℃": "c", "摄氏度": "c", "f": "f", "℉": "f", "华氏度": "f", "k": "k", "开尔文": "k"}
 
 
 def _norm(unit: str) -> str:
     u = str(unit or "").strip()
-    low = u.lower()
-    return _ALIASES.get(u) or _ALIASES.get(low) or low
+    return u.lower() if u.isascii() else u
 
 
 def _fmt(v: float) -> float | int:
-    if abs(v - round(v)) < 1e-10:
+    if abs(v - round(v)) < 1e-9:
         return int(round(v))
     return round(v, 6)
 
@@ -45,19 +89,28 @@ def convert_units(value, from_unit: str, to_unit: str) -> dict:
         num = float(value)
     except (TypeError, ValueError):
         return {"ok": False, "error": "value 必须是数字"}
+    if not math.isfinite(num):
+        return {"ok": False, "error": "value 必须是有限数字"}
+
     src_raw, dst_raw = str(from_unit or "").strip(), str(to_unit or "").strip()
     src, dst = _norm(src_raw), _norm(dst_raw)
     if not src or not dst:
         return {"ok": False, "error": "请同时提供 from_unit 和 to_unit"}
-    sa, da = _TEMP_ALIASES.get(src), _TEMP_ALIASES.get(dst)
-    if sa or da:
-        if not (sa and da):
-            return {"ok": False, "error": "温度单位要和温度单位换算（C/F/K）"}
-        c = num if sa == "c" else (num - 32) * 5 / 9 if sa == "f" else num - 273.15
-        out = c if da == "c" else c * 9 / 5 + 32 if da == "f" else c + 273.15
-        return {"ok": True, "value": num, "from_unit": src_raw, "to_unit": dst_raw, "result": _fmt(out)}
-    for dim, table in _TABLE.items():
-        if src in table and dst in table:
-            out = num * table[src] / table[dst]
-            return {"ok": True, "value": num, "from_unit": src_raw, "to_unit": dst_raw, "result": _fmt(out), "dimension": dim}
-    return {"ok": False, "error": f"不支持从「{src_raw}」换算到「{dst_raw}」，或者两个单位不是同一类"}
+    if src not in _UNITS or dst not in _UNITS:
+        return {"ok": False, "error": f"不支持从「{src_raw}」换算到「{dst_raw}」，或者两个单位不是同一类"}
+
+    src_dim, src_unit = _UNITS[src]
+    dst_dim, dst_unit = _UNITS[dst]
+    if src_dim != dst_dim:
+        return {"ok": False, "error": f"不支持从「{src_raw}」换算到「{dst_raw}」，或者两个单位不是同一类"}
+    try:
+        quantity = _UREG.Quantity(num, src_unit).to(dst_unit)
+        out = float(quantity.magnitude)
+    except pint.DimensionalityError:
+        return {"ok": False, "error": f"不支持从「{src_raw}」换算到「{dst_raw}」，或者两个单位不是同一类"}
+    except (pint.UndefinedUnitError, ValueError, OverflowError):
+        return {"ok": False, "error": "这个单位换算不了，检查一下单位写法"}
+    if not math.isfinite(out):
+        return {"ok": False, "error": "换算结果不是有效数字"}
+    return {"ok": True, "value": num, "from_unit": src_raw, "to_unit": dst_raw,
+            "result": _fmt(out), "dimension": src_dim}
