@@ -328,6 +328,10 @@ class DefaultEventListener(EventListener):
                     logger.exception("bigrobot-guard: failed to replace leaked reply")
                 plugin.stats[stat] = plugin.stats.get(stat, 0) + 1
                 text = safe
+                try:
+                    setattr(ev, "_filter_leak_detected", True)
+                except Exception:
+                    pass
                 logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
 
         # 3.1b 群忙期间被挡下的其他 @：在当前回复末尾带一句挂单提醒，不让群友觉得被无视。

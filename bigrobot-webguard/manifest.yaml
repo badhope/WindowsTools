@@ -4,10 +4,10 @@ metadata:
   author: badhope
   name: bigrobot-webguard
   repository: https://github.com/badhope/bigrobot
-  version: 0.0.3
+  version: 0.0.4
   description:
-    en_US: 'SSRF-hardened web tools ported from BigRobot: safe_fetch_url reads a public web page, web_search queries Bing RSS for fresh results; both keep network access bounded, checked, and LLM-friendly.'
-    zh_Hans: '从 BigRobot 移植的联网工具：safe_fetch_url 安全抓取公网网页正文，web_search 用必应 RSS 搜最新信息；保留 SSRF 护栏、逐跳校验、响应体限长。'
+    en_US: 'SSRF-hardened web tools: safe_fetch_url reads public pages, PDF, Word (DOCX), and text documents; web_search queries Bing RSS for fresh results.'
+    zh_Hans: '安全联网工具：safe_fetch_url 抓公网网页正文，也支持 PDF、Word（DOCX）和纯文本；web_search 用必应 RSS 搜最新信息；保留 SSRF 护栏、逐跳校验、响应体限长。'
     zh_Hant: '從 BigRobot 移植的聯網工具：safe_fetch_url 安全抓取公網網頁正文，web_search 用必應 RSS 搜最新資訊；保留 SSRF 護欄、逐跳校驗、響應體限長。'
   label:
     en_US: BigRobot WebGuard
@@ -29,7 +29,7 @@ spec:
         zh_Hans: 开启网页抓取工具
       description:
         en_US: 'Expose safe_fetch_url to the model. When off, both the tool and /webguard fetch refuse to fetch.'
-        zh_Hans: '把 safe_fetch_url 暴露给模型；关闭后工具与 /webguard fetch 都会拒绝抓取。'
+        zh_Hans: '把 safe_fetch_url 暴露给模型（网页/PDF/Word/纯文本）；关闭后工具与 /webguard fetch 都会拒绝抓取。'
       default: true
       required: true
     - name: search_enabled
@@ -70,7 +70,7 @@ spec:
       description:
         en_US: 'Hard cap for downloaded body bytes (10000-5000000); reading stops once exceeded and the result is marked truncated.'
         zh_Hans: '下载响应体的硬上限（10000-5000000 字节）；超过即停止读取并标记 truncated，防超大文件拖死。'
-      default: 2000000
+      default: 5000000
       required: false
     - name: max_redirects
       type: integer

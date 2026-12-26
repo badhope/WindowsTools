@@ -119,5 +119,5 @@ class BigRobotWebguardPlugin(BasePlugin):
             f"（每次 {self.search_results} 条）",
             f"· 单次最多返回 {self.max_chars} 字；响应体上限 {self.max_bytes / 1_000_000:.1f} MB；"
             f"最多 {self.max_redirects} 跳重定向；超时 {self.timeout_s:g}s",
-            "· 防护：仅 http/https 公网地址（逐个 IP 校验）、云元数据地址拉黑、重定向逐跳复查、只抓文本类内容",
+            "· 防护：仅 http/https 公网地址（逐个 IP 校验）、云元数据地址拉黑、重定向逐跳复查、支持网页/PDF/Word/纯文本",
         ])

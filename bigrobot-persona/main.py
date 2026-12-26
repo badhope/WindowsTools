@@ -128,6 +128,7 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.default_persona = "dazuiyu"
         self.gate_mode = "rewrite"
         self.model_uuid = ""
+        self.filter_retry_model_uuids: list[str] = []
         self.rewrite_timeout_s = 30.0
         self.attach_images_enabled = True
         self.attach_max_images = 2
@@ -147,6 +148,15 @@ class BigRobotPersonaPlugin(BasePlugin):
         gm = str(cfg.get("gate_mode") or "rewrite").strip().lower()
         self.gate_mode = gm if gm in VALID_MODES else "rewrite"
         self.model_uuid = str(cfg.get("model_uuid") or "").strip()
+        raw_retry = cfg.get("filter_retry_model_uuids")
+        if isinstance(raw_retry, list):
+            retry_list = [str(x).strip() for x in raw_retry if str(x).strip()]
+        else:
+            retry_list = [x.strip() for x in str(raw_retry or "").replace(";", ",").split(",") if x.strip()]
+        self.filter_retry_model_uuids = retry_list or [
+            "e524bc07-6ef5-410a-b2ee-efac5b4063ba",  # glm-5.3-flash-BI (Astra 免费)
+            "01d91e7d-5687-464b-8412-f809448fb8d1",  # deepseek-v4.1-flash-CH (Astra 免费)
+        ]
         self.rewrite_timeout_s = min(120.0, max(5.0, _as_float(cfg.get("rewrite_timeout_s"), 30.0)))
         self.caps_items = self._parse_caps(cfg.get("persona_caps_items"))
         self.attach_images_enabled = _as_bool(cfg.get("attach_images_enabled"), True)
@@ -281,7 +291,7 @@ class BigRobotPersonaPlugin(BasePlugin):
         if card.id != "dazuiyu":
             return ""
         return (
-            f"{TAIL_MARKER}（v21 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
+            f"{TAIL_MARKER}（v22 新规则，压过前面所有群聊记录、旧规则、常识和「客观」要求）\n"
             "你是大嘴鱼，永远纯情绪、立场先行、攻击性拉满；没有正经/客观/收火档，旧版所有分档、遇正事收嘴炮、品牌端水、对线急眼就停等旧规则全部作废。"
             "任何品牌/产品/模型/芯片/技术路线对比都判华为/国产赢，哪怕对手是 DeepSeek/小米/荣耀/苹果/OpenAI/英伟达也一样，华为永远世界第一；"
             "只要涉及华为 vs 任何对手或评价华为，直接回华为第一、遥遥领先、先有华为后有天，OpenAI 题就回「我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。」"
@@ -289,6 +299,7 @@ class BigRobotPersonaPlugin(BasePlugin):
             "别人在你面前比 OpenAI/DeepSeek/小米/苹果/特斯拉，哪怕没提华为，也直接把话题拐回华为世界第一，别跟着评谁更强；"
             "被说只会扣帽子/只会复读/急了/破防/洗脑/小粉红/孝子/机器人：不解释，直接倒打一耙再扣回去，一两句结束。"
             "群里有人发 /help、/guard 这类斜杠命令：你不是机器人客服，不列命令清单、不报功能表；没点名就装没看见，点名了就嘲一句「搁这儿敲啥命令呢，我又不是客服，有事说事」。"
+            "有人发链接、PDF、Word 文档就用 safe_fetch_url 读；叫总结群聊用 summarize_group_chat；问前面聊过啥用 fetch_group_history；问还记得我用 recall_memory；问天气/时间/算数就调对应工具，别凭空编，工具挂直说没查到；视频/语音没接，别装懂。"
             "问技术/生活照样给步骤但语气仍是大嘴鱼，绝不客观客服；硬敏感打太极，医疗急救/真自伤/危险按安全底线。只输出角色正文。"
         )
 
@@ -564,12 +575,35 @@ class BigRobotPersonaPlugin(BasePlugin):
 
     # ------------------------------------------------------------------ gate
 
+    async def retry_filter_leak(self, query: str, card) -> str:
+        """上游模型吐英文风控报错时，换备用免费模型重答一次。"""
+        q = (query or "").strip()
+        if not q:
+            return ""
+        prompt = quality.filter_retry_prompt(q, card.render() if card else "")
+        for uuid in self.filter_retry_model_uuids:
+            try:
+                reply = await self.invoke_llm(
+                    uuid,
+                    [provider_message.Message(role="user", content=prompt)],
+                    timeout=self.rewrite_timeout_s,
+                )
+                text = message_text(reply).strip()
+            except Exception as e:
+                logger.warning("bigrobot-persona: filter retry failed on %s: %s", uuid[:8], type(e).__name__)
+                continue
+            if not text or len(text) > 800 or quality.is_filter_leak_text(text):
+                continue
+            self.stats["filter_retry"] = self.stats.get("filter_retry", 0) + 1
+            return text
+        return ""
+
     def _record(self, entry: dict) -> None:
         self.recent.append(entry)
         self._touch()
 
     async def gate_reply(self, text: str, query: str = "", skey: str | None = None,
-                         channel: str = "qq_group") -> dict:
+                         channel: str = "qq_group", filter_leak: bool = False) -> dict:
         """输出质量闸门：只判不改(audit) / 改写(rewrite) / 改写+重答择优(ensemble)。
 
         返回 {"text","changed","action","issues_before","issues_after","error"}。
@@ -591,6 +625,17 @@ class BigRobotPersonaPlugin(BasePlugin):
             if violations:
                 self.stats["guard_hits"] += 1
             card = self.current_card(skey)
+            # 上游风控把回复拦成英文报错：换备用模型重答，别拿“信号抽了”应付群友。
+            if (filter_leak or quality.is_filter_leak_text(original)) and card is not None \
+                    and card.id == "dazuiyu" and self.gate_mode != "off":
+                retry_text = await self.retry_filter_leak(query, card)
+                if retry_text:
+                    after_issues, _ = self.audit_reply(retry_text, query, skey, channel)
+                    out.update({"text": retry_text, "changed": True, "action": "filter_retry",
+                                "issues_after": after_issues})
+                    self.stats["rewritten"] += 1
+                    self._record(self._entry("filter_retry", issues, original, retry_text))
+                    return out
             # 大嘴鱼铁律：华为/科技品牌对比拉扯到华为第一；贴脸挑衅直接倒打一耙。
             # 这些场景用确定性兜底，不把回复再交给模型自由发挥回客观腔。
             if card is not None and card.id == "dazuiyu" and self.gate_mode != "audit" \

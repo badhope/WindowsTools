@@ -162,6 +162,7 @@ def test_recent_filters_bot_messages_and_dangerous_commands():
     from bigrobot_relations_core.store import RelationsStore
     s = RelationsStore()
     assert s.record_recent_message("100", "2001", "小阿斯特拉哦 [机器人]", "普通回复") is False
+    assert s.record_recent_message("100", "2001", "小予（机器人）", "普通回复") is False
     assert s.record_recent_message("100", "2001", "阿城", "rm -rf /path/{*,.*}") is False
     assert s.record_recent_message("100", "2001", "阿城", "他说公司害死了员工") is False
     assert s.record_recent_message("100", "2001", "阿城", "今晚开黑") is True

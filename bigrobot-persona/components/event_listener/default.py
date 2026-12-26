@@ -14,6 +14,7 @@ from langbot_plugin.api.entities import events, context
 from langbot_plugin.api.entities.builtin.platform import message as platform_message
 
 from main import session_key
+from bigrobot_persona_core import quality
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +141,12 @@ class DefaultEventListener(EventListener):
         channel = "qq_group" if str(getattr(launcher_type, "value", launcher_type)).lower() == "group" else "qq_private"
         query = plugin.last_user_text(skey)
 
-        result = await plugin.gate_reply(text, query, skey, channel)
+        filter_leak = (
+            bool(getattr(ev, "_filter_leak_detected", False))
+            or quality.is_filter_leak_text(text)
+            or text.strip() in ("这题被风控拦了，换个问法。", "刚信号抽了一下，你再说一遍？")
+        )
+        result = await plugin.gate_reply(text, query, skey, channel, filter_leak=filter_leak)
         if result.get("changed"):
             new_text = result["text"]
             try:

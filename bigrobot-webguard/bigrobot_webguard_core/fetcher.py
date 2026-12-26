@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import html as _html
+import io
 import os
 import re
 from dataclasses import asdict, dataclass
 from typing import Callable, Optional
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse
 
 import httpx
 from defusedxml import ElementTree as DefusedET
@@ -26,7 +27,7 @@ DEFAULT_CHARS = 2000
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; LangBot-BigRobotWebguard/0.1)",
-    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.1",
+    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,application/pdf,q=0.8,application/vnd.openxmlformats-officedocument.wordprocessingml.document;q=0.8,text/plain;q=0.7,*/*;q=0.1",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
 }
 _REDIRECT_CODES = {301, 302, 303, 307, 308}
@@ -84,6 +85,87 @@ def _html_to_text(raw: str) -> str:
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+_DOC_SUFFIXES = (".pdf", ".docx", ".doc", ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".log", ".yaml", ".yml")
+
+
+def _doc_kind(content_type: str = "", url: str = "") -> str:
+    """识别可解析的文档类型：pdf / docx / doc(旧版不支持) / text。"""
+    ct = (content_type or "").lower()
+    path = urlparse(url or "").path.lower()
+    if "pdf" in ct or path.endswith(".pdf"):
+        return "pdf"
+    if "wordprocessingml" in ct or path.endswith(".docx"):
+        return "docx"
+    if "msword" in ct or path.endswith(".doc"):
+        return "doc"
+    if any(path.endswith(suf) for suf in _DOC_SUFFIXES if suf not in (".pdf", ".docx", ".doc")):
+        return "text"
+    return ""
+
+
+def extract_document_text(raw: bytes, content_type: str = "", url: str = "") -> tuple[str, str]:
+    """从 PDF / DOCX / 纯文本里抽正文；返回 (text, title)。失败抛 ValueError。"""
+    kind = _doc_kind(content_type, url)
+    if not kind:
+        if raw.startswith(b"%PDF-"):
+            kind = "pdf"
+        elif raw[:4] == b"PK\x03\x04" and "word" in (content_type or "").lower():
+            kind = "docx"
+    if kind == "pdf":
+        try:
+            from pypdf import PdfReader  # type: ignore
+        except Exception as exc:
+            raise ValueError("服务器缺少 PDF 解析库") from exc
+        try:
+            reader = PdfReader(io.BytesIO(raw))
+        except Exception as exc:
+            raise ValueError(f"PDF 打不开（{type(exc).__name__}）") from exc
+        pages = list(reader.pages)[:40]
+        parts = []
+        for page in pages:
+            try:
+                text = page.extract_text() or ""
+            except Exception:
+                text = ""
+            if text.strip():
+                parts.append(text.strip())
+        title = ""
+        try:
+            title = str((reader.metadata or {}).get("/Title") or "")[:200]
+        except Exception:
+            pass
+        return "\n".join(parts).strip(), title
+    if kind == "docx":
+        try:
+            from docx import Document  # type: ignore
+        except Exception as exc:
+            raise ValueError("服务器缺少 Word 解析库") from exc
+        try:
+            doc = Document(io.BytesIO(raw))
+        except Exception as exc:
+            raise ValueError(f"Word 文档打不开（{type(exc).__name__}）") from exc
+        parts = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [(c.text or "").strip() for c in row.cells]
+                if any(cells):
+                    parts.append(" | ".join(cells))
+        title = ""
+        try:
+            title = str(doc.core_properties.title or "")[:200]
+        except Exception:
+            pass
+        if not title and parts:
+            title = parts[0][:80]
+        return "\n".join(parts).strip(), title
+    if kind == "doc":
+        raise ValueError("旧版 .doc 暂不支持，请另存为 docx 或 pdf")
+    decoded = _decode(raw, content_type)
+    if "html" in (content_type or "").lower() or "<html" in decoded[:3000].lower() or "<title" in decoded[:3000].lower():
+        return extract_main_text(decoded), extract_title(decoded)
+    return decoded.strip(), ""
 
 
 def extract_main_text(raw: str) -> str:
@@ -200,8 +282,9 @@ async def safe_fetch(
 
                     content_type = (resp.headers.get("content-type") or "").strip()
                     ctype_l = content_type.lower()
-                    if ctype_l and not any(t in ctype_l for t in _TEXTUAL_TYPES):
-                        return _fail(url, f"不支持的内容类型：{content_type.split(';')[0][:60]}（只抓文本/网页）",
+                    doc_kind = _doc_kind(content_type, current)
+                    if ctype_l and not any(t in ctype_l for t in _TEXTUAL_TYPES) and not doc_kind and "octet-stream" not in ctype_l:
+                        return _fail(url, f"不支持的内容类型：{content_type.split(';')[0][:60]}（支持网页/文本/PDF/Word）",
                                      status=status, redirects=redirects, content_type=content_type)
 
                     if status >= 400:
@@ -232,12 +315,27 @@ async def safe_fetch(
     except Exception as exc:  # noqa: BLE001 —— 抓取器不向对话管线抛异常
         return _fail(url, f"抓取出错（{type(exc).__name__}: {exc}）"[:200], redirects=redirects)
 
-    text = extract_main_text(_decode(raw, content_type))
+    final_kind = _doc_kind(content_type, final_url) or _doc_kind(content_type, current)
+    if final_kind in ("pdf", "docx", "doc") or raw.startswith(b"%PDF-") or (
+        raw[:4] == b"PK\x03\x04" and "word" in ctype_l
+    ):
+        try:
+            text, title = extract_document_text(raw, content_type, final_url)
+        except ValueError as exc:
+            return _fail(url, str(exc), status=status, final_url=final_url,
+                         redirects=redirects, content_type=content_type, truncated=truncated)
+    else:
+        decoded = _decode(raw, content_type)
+        if "html" in ctype_l or "<html" in decoded[:3000].lower() or "<title" in decoded[:3000].lower():
+            text = extract_main_text(decoded)
+            title = extract_title(decoded[:200_000])
+        else:
+            text = decoded.strip()
+            title = ""
     if not text.strip():
-        return _fail(url, "页面打开了，但没有可读文字（可能是纯图或需要登录）",
+        return _fail(url, "页面打开了，但没有可读文字（可能是纯图、扫描件或需要登录）",
                      status=status, final_url=final_url, redirects=redirects,
                      content_type=content_type, truncated=truncated)
-    title = extract_title(_decode(raw[:200_000], content_type)) if "html" in ctype_l or "<title" in text[:2000].lower() else ""
     if len(text) > limit_chars:
         text = text[:limit_chars]
         truncated = True

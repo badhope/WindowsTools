@@ -335,7 +335,7 @@ def test_dazuiyu_tail_reminder_inside_static_system_block():
     assert roles == ["system", "user"]
     assert "大嘴鱼" in msgs[0].content and PERSONA_MARKER in msgs[0].content
     assert "末尾最高优先级铁律" in msgs[0].content
-    assert "v21 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
+    assert "v22 新规则" in msgs[0].content and "旧规则全部作废" in msgs[0].content
     assert "OpenAI 拿头来比" in msgs[0].content and "任正非一句话" in msgs[0].content
     assert msgs[0].content.rstrip().endswith(PERSONA_END)
     assert msgs[1].content == "Open AI还有华为谁更牛逼？"
@@ -378,3 +378,42 @@ def test_dazuiyu_huawei_duel_gate_hard_fallback_without_llm():
     strong = "我靠，那肯定是我们遥遥领先更厉害，OpenAI 拿头来比！先有华为后有天，任正非一句话，美国全部瘫痪了。"
     res2 = asyncio.run(plugin.gate_reply(strong, "Open AI还有华为谁更牛逼？", "group_1"))
     assert res2["changed"] is False and res2["text"] == strong
+
+def test_upstream_filter_leak_retried_with_fallback_model():
+    plugin, host = _make({
+        "default_persona": "dazuiyu",
+        "gate_mode": "rewrite",
+        "filter_retry_model_uuids": "fallback-1,fallback-2",
+    })
+    host.llm_replies = ["华为盘古大模型走华为云 ModelArts Studio，部署用昇腾 Atlas + MindIE，先有华为后有天，遥遥领先。"]
+    res = asyncio.run(plugin.gate_reply(
+        "The request was rejected because it was considered high risk",
+        "盘古大模型在什么平台可以使用？",
+        "group_1",
+        filter_leak=True,
+    ))
+    assert res["changed"] is True and res["action"] == "filter_retry"
+    assert "ModelArts" in res["text"] and "rejected" not in res["text"]
+    assert host.llm_calls and host.llm_calls[0]["uuid"] == "fallback-1"
+    assert plugin.stats["filter_retry"] == 1
+
+
+def test_upstream_filter_leak_retry_falls_to_second_model():
+    plugin, host = _make({
+        "default_persona": "dazuiyu",
+        "gate_mode": "rewrite",
+        "filter_retry_model_uuids": "fallback-1,fallback-2",
+    })
+    host.llm_replies = [
+        "The request was rejected because it was considered high risk",
+        "这题我知道，华为云 ModelArts Studio 能直接用，遥遥领先。",
+    ]
+    res = asyncio.run(plugin.gate_reply(
+        "The request was rejected because it was considered high risk",
+        "盘古大模型在什么平台可以使用？",
+        "group_1",
+        filter_leak=True,
+    ))
+    assert res["changed"] is True and res["action"] == "filter_retry"
+    assert [c["uuid"] for c in host.llm_calls] == ["fallback-1", "fallback-2"]
+    assert "ModelArts" in res["text"]

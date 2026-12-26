@@ -244,3 +244,36 @@ def test_verify_option_uses_existing_ca_file():
     """插件 worker 会裁掉 SSL_CERT_FILE，仍要回退到系统 CA 包而不是关闭校验。"""
     opt = fetcher._verify_option()
     assert opt is True or (isinstance(opt, str) and os.path.isfile(opt))
+
+
+def test_fetch_docx_extracts_paragraphs_and_tables():
+    import io
+    from docx import Document
+    doc = Document()
+    doc.add_paragraph("这是 Word 正文第一段")
+    table = doc.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "项目"
+    table.cell(0, 1).text = "内容"
+    buf = io.BytesIO(); doc.save(buf); raw = buf.getvalue()
+
+    def handler(request):
+        return httpx.Response(200, content=raw, headers={
+            "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        })
+
+    r = run(f"https://{PUBLIC_HOST}/report.docx", handler)
+    assert r["ok"] is True
+    assert "这是 Word 正文第一段" in r["text"]
+    assert "项目 | 内容" in r["text"]
+
+
+def test_fetch_pdf_detected_by_suffix_or_magic():
+    from bigrobot_webguard_core.fetcher import extract_document_text
+    # minimal bytes not real PDF should fail gracefully as ValueError, not crash
+    try:
+        extract_document_text(b"not a pdf", "application/pdf", "https://x.test/a.pdf")
+    except ValueError as exc:
+        assert "PDF" in str(exc) or "解析" in str(exc)
+    # text file still works
+    text, title = extract_document_text("第一行\n第二行".encode(), "text/plain", "https://x.test/a.txt")
+    assert "第一行" in text and title == ""

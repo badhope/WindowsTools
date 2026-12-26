@@ -36,7 +36,7 @@ _BAD_NOTE_PATTERNS = [
     re.compile(r"rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|mkfs\.|dd\s+if=|/dev/sd[a-z]|del\s+/[fsq]|shutdown\s+/s", re.I),
     re.compile(r"害死|逼死|弄死|杀死|死亡|身亡|自杀|跳楼|谋杀|命案|掩盖.{0,4}(真相|事故|丑闻)|隐瞒.{0,4}(真相|事故|死亡)|封口|灭口"),
 ]
-_BOT_NAME_RE = re.compile(r"(\[机器人\]|机器人\s*$|（寿命|\(寿命|\bbot\b)", re.I)
+_BOT_NAME_RE = re.compile(r"(\[机器人\]|[（(]机器人[）)]|机器人\s*$|（寿命|\(寿命|\bbot\b)", re.I)
 
 _WS = re.compile(r"\s+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

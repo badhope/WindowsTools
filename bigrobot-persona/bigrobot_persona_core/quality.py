@@ -770,6 +770,33 @@ async def rewrite(text: str, issues: list[dict], *, query: str = "", persona: st
     return out
 
 
+_FILTER_LEAK_RE = re.compile(
+    r"request was rejected|considered high risk|content[_ ]?filter|content policy|"
+    r"violat(e|es|ion).{0,12}(policy|guideline)", re.I)
+
+
+def is_filter_leak_text(text: str) -> bool:
+    return bool(_FILTER_LEAK_RE.search(text or ""))
+
+
+def filter_retry_prompt(query: str, persona: str = "", bad_text: str = "") -> str:
+    """上游风控把回复拦成英文报错时，用备用模型重答的提示词。"""
+    p = (persona or "").strip()
+    if len(p) > 7000:
+        brief = p[:3500] + "\n...\n" + p[-3500:]
+    else:
+        brief = p
+    return (
+        "你现在扮演大嘴鱼，用他的口吻直接回答用户。上一版回复被上游内容过滤拦了；"
+        "不要提风控/审核/模型/重试，不要复述上一版，不要只喊口号。\n"
+        f"{brief}\n\n"
+        "硬要求：保持大嘴鱼口吻（纯情绪、立场先行、华为世界第一，科技品牌对比拐华为；"
+        "被挑衅就倒打一耙；硬敏感打太极）；问技术/事实/平台/配置时给出具体可用的答案，"
+        "不确定就直说，不要编；纯文本 1-3 句，技术回答可给步骤。只输出回复正文。\n"
+        f"用户原话：{query[:500]}\n不合格的上一版：{bad_text[:200]}\n"
+    )
+
+
 def summarize(issues: list[dict]) -> str:
     return "；".join(i["detail"] for i in issues[:4])
 
