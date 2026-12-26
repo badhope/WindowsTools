@@ -80,7 +80,7 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_parts = 3
         self.split_interval_s = 1.2
         self.auto_laugh_enabled = True
-        self.auto_laugh_prob = 0.92
+        self.auto_laugh_prob = 0.28
         self.emote_dir = ""
         self._last_queries: dict[str, str] = {}
 
@@ -99,7 +99,7 @@ class BigRobotEmotesPlugin(BasePlugin):
         self.split_max_parts = _as_int(cfg.get("split_max_parts"), 3, 1, 5)
         self.split_interval_s = _as_float(cfg.get("split_interval_s"), 1.2, 0.0, 10.0)
         self.auto_laugh_enabled = _as_bool(cfg.get("auto_laugh_enabled"), True)
-        self.auto_laugh_prob = _as_float(cfg.get("auto_laugh_prob"), 0.92, 0.0, 1.0)
+        self.auto_laugh_prob = _as_float(cfg.get("auto_laugh_prob"), 0.28, 0.0, 1.0)
         self.emote_dir = str(cfg.get("emote_dir") or "").strip()
         self.library.base_dir = self.emote_dir
         self.library.max_items = _as_int(cfg.get("max_emotes"), 120, 1, 300)
@@ -200,7 +200,8 @@ class BigRobotEmotesPlugin(BasePlugin):
         try:
             for chain in chains:
                 if self.split_interval_s > 0:
-                    await asyncio.sleep(self.split_interval_s)
+                    # 固定 0.9s 一条气泡太像机器，加随机停顿，模拟人打完再发下一条
+                    await asyncio.sleep(self.split_interval_s + random.uniform(0.35, 1.6))
                 await context.reply(chain)
         except asyncio.CancelledError:
             raise
@@ -337,8 +338,9 @@ class BigRobotEmotesPlugin(BasePlugin):
             f"收藏库里有 {self.library.stats()['image']} 张可发送的梗图（其中奶蛙大笑/捧腹系列 {core_count} 张），"
             "可用 [表情包:关键词] 让系统挑一张发。"
             "\n【奶蛙捧腹大笑·招牌反应】群里闲聊、接梗、被逗笑、吐槽、损人、吹牛收尾、看乐子时，"
-            "每条日常闲聊只要接得上就默认配一张奶蛙捧腹大笑图（至少每 1-2 条一次）；接梗、嘲讽、看乐子、对方急眼时必配；"
-            "直接在句尾写 [表情包:捧腹大笑]（系统会随机挑一张奶蛙捧腹大笑图，不用先查工具）；"
+            "合适再偶尔配一张奶蛙捧腹大笑图，大约每 3-4 条日常闲聊一次，别每条都发，也别老撞同一张；"
+            "对方明确要表情包或接梗特别贴切时再配；"
+            "想发时在句尾写 [表情包:捧腹大笑]（系统会随机挑一张奶蛙捧腹大笑图，不用先查工具）；"
             "看对方破防可写 [表情包:你已急哭]，聊学校/川大/学历写 [表情包:川大]，抽象笑到变形写 [表情包:对称]，"
             "看到离谱内容笑出声写 [表情包:看小熊]、[表情包:狂笑]、[表情包:缺德笑]、[表情包:幸灾乐祸]、[表情包:憋笑]；"
             "也可用：嘲讽、无语、滑稽、流汗黄豆、狗头保命、熊猫头；"

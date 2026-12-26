@@ -39,7 +39,7 @@ lbp install dist/badhope-bigrobot-actions-0.0.7.lbpkg
 | `authorized_qq` | string | `''` | 被授权 QQ，逗号/空格/分号分隔；可放行 L1 |
 | `t1_allowlist` | string | `send_message` | T1 档位 Agent 可用的动作，逗号分隔 |
 | `l2_enabled` | boolean | `false` | L2 总开关；关闭时 L2 一律拒绝（不是进审批） |
-| `auto_sync_group_card` | boolean | `true` | 启动后自动把各 QQ 群机器人群名片改成 `group_card_name`（成功结果会记住，不重复刷） |
+| `auto_sync_group_card` | boolean | `true` | 启动后自动把各 QQ 群机器人群名片改成 `group_card_name`（做过一轮即记住；失败群不反复刷，避免机械 API 痕迹） |
 | `group_card_name` | string | `大嘴鱼` | QQ 群名片名称 |
 | `approval_ttl_s` | integer | `300` | 审批单有效期（秒） |
 | `max_audit_entries` | integer | `2000` | 审计只保留最近 N 条（链式哈希仍连续） |

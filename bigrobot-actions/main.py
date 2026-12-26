@@ -162,22 +162,30 @@ class BigRobotActionsPlugin(BasePlugin):
 
     def _card_sync_done(self) -> bool:
         st = self._card_sync_state
-        return (
-            str(st.get("card", "")) == self.group_card_name
-            and int(st.get("failed", 0) or 0) == 0
-            and (int(st.get("total", 0) or 0) == 0 or int(st.get("ok", 0) or 0) > 0)
-        )
+        if str(st.get("card", "")) != self.group_card_name:
+            return False
+        # 做过一轮且在至少一个群生效即算完成。个别群是普通成员改不了名片，
+        # 以前 failed>0 会被当成没做过，导致每条群消息都全量 set_group_card 一遍，
+        # 对 QQ 来说就是一串明显的机械 API 痕迹。失败群留给管理员手动重跑。
+        if int(st.get("at", 0) or 0) <= 0:
+            return False
+        ok = int(st.get("ok", 0) or 0)
+        failed = int(st.get("failed", 0) or 0)
+        return ok > 0 or failed == 0
 
     async def maybe_auto_sync_group_cards(self) -> dict | None:
-        """在消息事件（有 run scope）里补一次群名片同步；成功过就跳过，失败下次再试。"""
-        if not self.auto_sync_group_card or self._card_sync_done():
+        """在消息事件（有 run scope）里补一次群名片同步；做过就跳过。"""
+        if not self.auto_sync_group_card:
+            return None
+        await self.ensure_ready()
+        if self._card_sync_done():
             return None
         if self._card_sync_lock.locked():
             return None
         try:
             return await self.sync_group_cards(self.group_card_name)
         except Exception as e:
-            logger.info("bigrobot-actions: 群名片自动同步暂未成功，等下次消息重试：%s", e)
+            logger.info("bigrobot-actions: 群名片自动同步暂未成功，跳过：%s", e)
             return None
 
     async def sync_group_cards(self, card_name: str | None = None) -> dict:

@@ -158,3 +158,19 @@ def test_maybe_auto_sync_skips_when_done_and_handles_no_scope_failure():
     plugin._card_sync_state = {}
     assert asyncio.run(plugin.maybe_auto_sync_group_cards()) is None
     assert len(host.sync_calls) == n_before
+
+
+def test_partial_group_card_failure_does_not_retry_every_message():
+    """有群因权限改不了名片时，不能每条消息都全量重试 set_group_card。"""
+    plugin, host = _plugin()
+    plugin._state_loaded = True
+    plugin._card_sync_state = {
+        "card": "大嘴鱼",
+        "total": 33,
+        "ok": 32,
+        "failed": 1,
+        "at": 1234567890,
+    }
+    assert plugin._card_sync_done() is True
+    assert asyncio.run(plugin.maybe_auto_sync_group_cards()) is None
+    assert host.sync_calls == []
