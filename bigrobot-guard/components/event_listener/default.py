@@ -309,10 +309,12 @@ class DefaultEventListener(EventListener):
         chat_id = str(getattr(ev, "launcher_id", "") or "")
 
         # 3.1 输出侧：拦住 system prompt / 密钥泄露 / 上游英文风控报错，整条替换成安全话术
+        output_blocked = False
         if plugin.output_guard_enabled and text:
             hit = detect_output(text, plugin.extra_output_patterns)
             safe = plugin.output_guard_reply or "这个话题先聊到这吧。"
-            stat = "output_blocked"
+            if hit:
+                output_blocked = True
             if not hit:
                 hit = detect_filter_leak(text)
                 if hit:
@@ -326,16 +328,22 @@ class DefaultEventListener(EventListener):
                     )
                 except Exception:
                     logger.exception("bigrobot-guard: failed to replace leaked reply")
-                plugin.stats[stat] = plugin.stats.get(stat, 0) + 1
+                stat_name = "output_blocked" if output_blocked else "filter_leak_blocked"
+                plugin.stats[stat_name] = plugin.stats.get(stat_name, 0) + 1
                 text = safe
-                try:
-                    setattr(ev, "_filter_leak_detected", True)
-                except Exception:
-                    pass
-                logger.info("bigrobot-guard: %s hit: %r", stat, hit[:80])
+                if stat_name == "filter_leak_blocked":
+                    try:
+                        setattr(ev, "_filter_leak_detected", True)
+                    except Exception:
+                        pass
+                logger.info("bigrobot-guard: %s hit: %r", stat_name, hit[:80])
 
-        # 3.1b 群忙期间被挡下的其他 @：在当前回复末尾带一句挂单提醒，不让群友觉得被无视。
-        if is_group and plugin.pending_notice_enabled and text:
+        # 3.1b 群忙期间被挡下的其他 @：在当前正常回复末尾带一句口语挂单；
+        # 风控/泄露兜底句不是正常回复，不把挂单拼在它后面（留着下次正常回复再说），
+        # 避免出现“这题被风控拦了。后面点名的小明别急”这种出戏拼接。
+        filter_leak_replaced = bool(getattr(ev, "_filter_leak_detected", False))
+        if is_group and plugin.pending_notice_enabled and text and not filter_leak_replaced \
+                and not output_blocked:
             names = plugin.take_pending_mentions(True, chat_id)
             notice = plugin.pending_notice_text(names)
             if notice:

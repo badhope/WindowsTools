@@ -261,7 +261,7 @@ def test_responded_resolves_emote_library_image(tmp_path):
         await listener.registered_handlers[events.NormalMessageResponded][0](FakeCtx(ev))
         summary = chain_summary(ev.reply_message_chain)
         assert summary[0] == ("Plain", "来张图")
-        assert summary[1][0] == "Image" and summary[1][2] == "TUVPVw=="  # base64("MEOW")
+        assert summary[1][0] == "Image" and summary[1][2] == "data:image/jpeg;"  # data URL: base64("MEOW")
         assert plugin.stats["images"] == 1 and plugin.stats["emote_rounds"] == 1
 
     asyncio.run(main())

@@ -514,7 +514,8 @@ def test_busy_guard_pending_notice_and_timeout_fallback():
         ))
         await on_resp(resp)
         full_text = _chain_text(resp.event.reply_message_chain)
-        assert "小明" in full_text and "点了名" in full_text
+        assert "小明" in full_text and "一个一个来" in full_text
+        assert "点了名" not in full_text
         assert not plugin.is_busy(True, "10001")
 
         # 超时兜底：模型一直不回时看门狗补一句，并释放群忙
@@ -591,5 +592,52 @@ def test_group_slash_command_without_mention_is_blocked_even_if_command_bypass()
         ctx2 = FakeCtx(ev2)
         await on_msg(ctx2)
         assert not ctx2.prevented
+
+    asyncio.run(main())
+
+
+def test_pending_notice_skips_filter_leak_reply_and_keeps_names():
+    async def main():
+        plugin, listener, _ = await _make_env(
+            {
+                "self_qq_id": "3876137118",
+                "busy_guard_enabled": True,
+                "busy_timeout_s": 60,
+                "busy_cooldown_s": 0.0,
+                "timeout_fallback_enabled": False,
+                "pending_notice_enabled": True,
+                "humanize_enabled": False,
+                "filter_leak_reply": "这题被风控拦了，换个问法。",
+            }
+        )
+        on_msg = _handler(listener, events.GroupMessageReceived)
+        on_resp = _handler(listener, events.NormalMessageResponded)
+
+        def trigger_ctx(peer, member="路人"):
+            return FakeCtx(SimpleNamespace(
+                sender_id=peer,
+                launcher_id="10001",
+                message_event=SimpleNamespace(sender=SimpleNamespace(member_name=member)),
+                message_chain=[SimpleNamespace(type="At", target="3876137118"), _plain("你来一下")],
+            ))
+
+        first = trigger_ctx("60001", "阿强")
+        await on_msg(first)
+        second = trigger_ctx("60002", "小明")
+        await on_msg(second)
+        assert second.prevented
+
+        # 第一次回复命中上游风控报错：应替换成安全话术，且不能把挂单粘在后面
+        leak = FakeCtx(SimpleNamespace(
+            response_text="The request was rejected because it was considered high risk",
+            reply_message_chain=platform_message.MessageChain([platform_message.Plain(text="The request was rejected because it was considered high risk")]),
+            launcher_type="group",
+            launcher_id="10001",
+        ))
+        await on_resp(leak)
+        leak_text = _chain_text(leak.event.reply_message_chain)
+        assert "风控" in leak_text and "小明" not in leak_text
+        # 挂单还在，等下一次正常回复再带出
+        assert plugin.take_pending_mentions(True, "10001") == ["小明"]
 
     asyncio.run(main())

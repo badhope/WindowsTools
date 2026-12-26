@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import base64
 import re
 
 from langbot_plugin.api.entities.builtin.platform import message as platform_message
@@ -29,6 +30,37 @@ def render_to_cq(text: str, lib: EmoteLib | None = None) -> str:
 
 def _is_http(value: str) -> bool:
     return value.lower().startswith(("http://", "https://"))
+
+
+def _image_mime(raw: bytes) -> str:
+    """Detect image MIME from magic bytes so Image(base64=...) is always a valid data URL."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
+def _base64_data_url(b64: str) -> str:
+    """Wrap raw base64 in data:<mime>;base64,... .
+
+    LangBot 的 Image.get_bytes 和监控落库都要求 data URL；裸 base64（尤其 JPEG 常以 /9j/ 开头）
+    会被当成路径或缺少 MIME，触发 Invalid inline image payload。
+    """
+    value = (b64 or "").strip()
+    if value.startswith("data:"):
+        return value
+    if value.startswith("base64://"):
+        value = value[len("base64://"):]
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except Exception:
+        return f"data:image/jpeg;base64,{value}"
+    return f"data:{_image_mime(raw)};base64,{value}"
 
 
 def parse_cq_to_chain(cq_text: str):
@@ -63,7 +95,7 @@ def parse_cq_to_chain(cq_text: str):
             elif value.startswith("base64://"):
                 b64 = value[len("base64://"):].strip()
                 if b64:
-                    components.append(platform_message.Image(base64=b64))
+                    components.append(platform_message.Image(base64=_base64_data_url(b64)))
     if pos < len(text):
         add_plain(text[pos:])
     if not components:

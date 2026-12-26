@@ -61,7 +61,17 @@ def test_emote_lib_http_and_local_file(tmp_path):
     assert out2[1][0] == "Image" and out2[1][2]  # base64 以 b64 形式写入组件
     chains = build_chains("看狗[表情包:狗]", lib=lib)
     img = [c for c in chains[0] if isinstance(c, platform_message.Image)][0]
-    assert base64.b64decode(img.base64) == b"DOGBYTES"
+    assert img.base64.startswith("data:image/jpeg;base64,")
+    assert base64.b64decode(img.base64.split(";base64,", 1)[1]) == b"DOGBYTES"
+
+    # JPEG 裸 base64 常以 /9j/ 开头：必须包成 data URL，否则 LangBot 监控/媒体缓存会报 Invalid inline image payload
+    jpg = tmp_path / "laugh.jpg"
+    jpg.write_bytes(b"\xff\xd8\xff\xe0JPEGDATA")
+    lib2 = EmoteLib([{"kind": "image", "summary": "捧腹大笑", "data": str(jpg)}], base_dir=str(tmp_path))
+    chain2 = build_chains("笑死[表情包:捧腹大笑]", lib=lib2)[0]
+    img2 = [c for c in chain2 if isinstance(c, platform_message.Image)][0]
+    assert img2.base64.startswith("data:image/jpeg;base64,")
+    assert img2.base64.split(";base64,", 1)[1].startswith("/9j/")
 
     # 没有命中：标记被删，不发随机图
     assert _one("无语[表情包:机甲]", lib=lib) == [("Plain", "无语")]
@@ -115,7 +125,8 @@ def test_parse_cq_handles_empty_and_invalid():
     assert parse_cq_to_chain("[CQ:face,id=9999]") is None
     assert parse_cq_to_chain("[CQ:image,file=file:///etc/passwd]") is None
     chain = parse_cq_to_chain("[CQ:image,file=base64://QUJD]")
-    assert chain_summary(chain) == [("Image", "", "QUJD")]
+    summary = chain_summary(chain)
+    assert summary[0][0] == "Image" and summary[0][2] == "data:image/jpeg;"
 
 
 def test_render_to_cq_orders_emoji_before_faces():

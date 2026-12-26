@@ -367,7 +367,7 @@ class BigRobotGuardPlugin(BasePlugin):
             return ""
         shown = "、".join(names[:3])
         more = "等" if len(names) > 3 else ""
-        return f"（对了，刚才 {shown}{more} 也点了名，我记着，下回接。）"
+        return f"后面点名的{shown}{more}别急，一个一个来。"
 
     def status_text(self) -> str:
         now = time.time()

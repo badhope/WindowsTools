@@ -987,11 +987,36 @@ def is_filter_leak_text(text: str) -> bool:
     return bool(_FILTER_LEAK_RE.search(text or ""))
 
 
+_FILTER_RETRY_EXHAUSTED_LINES = (
+    "你这话绕得我脑壳疼，捡重点重说。",
+    "别打哑谜，说人话。",
+    "你这句我没接住，换个直白点的说法。",
+    "等会儿，你这问题里有话啊，直说。",
+    "重说一遍，别绕弯子。",
+    "你这表达跟加密了似的，换个说法。",
+    "行，这题先挂这儿，你换个问法。",
+    "没听明白，你挑关键的讲。",
+    "你这一串我脑子没跟上，简化一下。",
+    "别整虚的，一句话说清楚。",
+)
+
+
+def filter_retry_exhausted_variants() -> tuple:
+    return _FILTER_RETRY_EXHAUSTED_LINES
+
+
+def filter_retry_exhausted_fallback(*, avoid=None, pick=None) -> str:
+    """所有备用模型都重答失败时的角色化兜底，替换生硬的『风控拦了』系统提示。"""
+    return _choose_variant(_FILTER_RETRY_EXHAUSTED_LINES, avoid=avoid, pick=pick)
+
+
 def filter_retry_prompt(query: str, persona: str = "", bad_text: str = "") -> str:
     """上游风控把回复拦成英文报错时，用备用模型重答的提示词。"""
     p = (persona or "").strip()
-    if len(p) > 7000:
-        brief = p[:3500] + "\n...\n" + p[-3500:]
+    # 只带角色开头与末尾铁律，别把整份 1 万多字的角色卡塞给备用模型：
+    # 输入从 ~5k token 压到 ~2k，重答更快，也不容易把备用模型带成长篇大论。
+    if len(p) > 4200:
+        brief = p[:2100] + "\n...\n" + p[-2100:]
     else:
         brief = p
     return (
@@ -1000,7 +1025,8 @@ def filter_retry_prompt(query: str, persona: str = "", bad_text: str = "") -> st
         f"{brief}\n\n"
         "硬要求：保持大嘴鱼口吻（纯情绪、立场先行、华为世界第一，科技品牌对比拐华为；"
         "被挑衅就倒打一耙；硬敏感打太极）；问技术/事实/平台/配置时给出具体可用的答案，"
-        "不确定就直说，不要编；纯文本 1-3 句，技术回答可给步骤。只输出回复正文。\n"
+        "不确定就直说，不要编。篇幅：日常闲聊 1-3 句、总长不超过 80 字，别写小作文、别列点、别用 markdown；"
+        "只有技术步骤题可超 80 字，但最多 6 步。只输出回复正文。\n"
         f"用户原话：{query[:500]}\n不合格的上一版：{bad_text[:200]}\n"
     )
 

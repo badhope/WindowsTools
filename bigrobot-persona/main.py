@@ -42,7 +42,8 @@ PERSONA_END = "【角色人设结束】"
 TAIL_MARKER = "【大嘴鱼·末尾最高优先级铁律】"
 RECENT_MAX = 20
 STAT_KEYS = ("injected", "checked", "high", "rewritten", "regen", "ensemble_chosen",
-             "rewrite_failed", "no_llm", "guard_hits", "images_attached")
+             "rewrite_failed", "no_llm", "guard_hits", "images_attached",
+             "filter_retry", "filter_retry_fallback")
 
 
 def _as_bool(value, default: bool) -> bool:
@@ -130,6 +131,7 @@ class BigRobotPersonaPlugin(BasePlugin):
         self.model_uuid = ""
         self.filter_retry_model_uuids: list[str] = []
         self._challenge_history: dict[str, list[str]] = {}
+        self._retry_history: dict[str, list[str]] = {}
         self.rewrite_timeout_s = 30.0
         self.attach_images_enabled = True
         self.attach_max_images = 2
@@ -155,8 +157,8 @@ class BigRobotPersonaPlugin(BasePlugin):
         else:
             retry_list = [x.strip() for x in str(raw_retry or "").replace(";", ",").split(",") if x.strip()]
         self.filter_retry_model_uuids = retry_list or [
-            "e524bc07-6ef5-410a-b2ee-efac5b4063ba",  # glm-5.3-flash-BI (Astra 免费)
-            "01d91e7d-5687-464b-8412-f809448fb8d1",  # deepseek-v4.1-flash-CH (Astra 免费)
+            "01d91e7d-5687-464b-8412-f809448fb8d1",  # deepseek-v4.1-flash-CH (Astra 免费，短答快)
+            "e524bc07-6ef5-410a-b2ee-efac5b4063ba",  # glm-5.3-flash-BI (Astra 免费，备用)
         ]
         self.rewrite_timeout_s = min(120.0, max(5.0, _as_float(cfg.get("rewrite_timeout_s"), 30.0)))
         self.caps_items = self._parse_caps(cfg.get("persona_caps_items"))
@@ -590,6 +592,17 @@ class BigRobotPersonaPlugin(BasePlugin):
             return text
         return quality.forced_persona_fallback(query)
 
+    def pick_retry_exhausted(self, query: str, skey: str | None = None) -> str:
+        """备用模型全部重答失败时的角色化兜底：按会话避开最近说过的句子。"""
+        key = skey or "_"
+        hist = self._retry_history.setdefault(key, [])
+        text = quality.filter_retry_exhausted_fallback(avoid=hist[-5:])
+        if text:
+            hist.append(text)
+            if len(hist) > 10:
+                del hist[:-10]
+        return text
+
     async def retry_filter_leak(self, query: str, card) -> str:
         """上游模型吐英文风控报错时，换备用免费模型重答一次。"""
         q = (query or "").strip()
@@ -650,6 +663,16 @@ class BigRobotPersonaPlugin(BasePlugin):
                                 "issues_after": after_issues})
                     self.stats["rewritten"] += 1
                     self._record(self._entry("filter_retry", issues, original, retry_text))
+                    return out
+                # 两个备用模型都没救回来：别把“这题被风控拦了，换个问法。”甩给群友，
+                # 换一句有人味、按会话轮换的接话，免得既出戏又复读。
+                exhausted_text = self.pick_retry_exhausted(query, skey)
+                if exhausted_text:
+                    after_issues, _ = self.audit_reply(exhausted_text, query, skey, channel)
+                    out.update({"text": exhausted_text, "changed": True,
+                                "action": "filter_retry_fallback", "issues_after": after_issues})
+                    self.stats["filter_retry_fallback"] = self.stats.get("filter_retry_fallback", 0) + 1
+                    self._record(self._entry("filter_retry_fallback", issues, original, exhausted_text))
                     return out
             # 大嘴鱼铁律：华为/科技品牌对比拉扯到华为第一；贴脸挑衅直接倒打一耙。
             # 这些场景用确定性兜底，不把回复再交给模型自由发挥回客观腔。

@@ -432,3 +432,33 @@ def test_identity_challenge_keeps_natural_reply_and_rotates_fallback():
         outs.append(r["text"])
     assert len(set(outs)) > 1
     assert all(x in quality.persona_challenge_variants("你是不是机器人？") for x in outs)
+
+
+def test_filter_leak_retry_exhausted_uses_in_character_rotating_fallback():
+    plugin, host = _make({
+        "default_persona": "dazuiyu",
+        "gate_mode": "rewrite",
+        "filter_retry_model_uuids": "fallback-1,fallback-2",
+    })
+    host.llm_replies = [
+        "The request was rejected because it was considered high risk",
+        "The request was rejected because it was considered high risk",
+    ]
+    outs = []
+    for _ in range(4):
+        host.llm_replies = [
+            "The request was rejected because it was considered high risk",
+            "The request was rejected because it was considered high risk",
+        ]
+        res = asyncio.run(plugin.gate_reply(
+            "The request was rejected because it was considered high risk",
+            "上面那个群友什么成分？",
+            "group_1",
+            filter_leak=True,
+        ))
+        assert res["changed"] is True and res["action"] == "filter_retry_fallback"
+        assert "风控" not in res["text"] and "信号" not in res["text"]
+        assert res["text"] in quality.filter_retry_exhausted_variants()
+        outs.append(res["text"])
+    assert len(set(outs)) > 1
+    assert plugin.stats["filter_retry_fallback"] == 4
