@@ -15,11 +15,14 @@
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
 import logging
 import os
 import sys
 import time
+import urllib.error
+import urllib.request
 
 _PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
 if _PLUGIN_ROOT not in sys.path:
@@ -28,9 +31,14 @@ if _PLUGIN_ROOT not in sys.path:
 from langbot_plugin.api.definition.plugin import BasePlugin
 from langbot_plugin.api.entities.builtin.provider import message as provider_message
 
+from bigrobot_relations_core.history import (
+    HISTORY_LIMIT_MAX,
+    format_history_messages,
+)
 from bigrobot_relations_core.store import (
     MAX_INJECT_CHARS,
     MAX_NOTES,
+    MAX_RECENT_MESSAGES,
     RelationsStore,
     _plain,
     _s,
@@ -94,7 +102,15 @@ class BigRobotRelationsPlugin(BasePlugin):
         self.max_inject_chars = MAX_INJECT_CHARS
         self.max_notes = MAX_NOTES
         self.recent_context_enabled = True
-        self.recent_context_max_messages = 8
+        self.recent_context_max_messages = MAX_RECENT_MESSAGES
+        self.history_fetch_enabled = True
+        self.history_fetch_max_messages = HISTORY_LIMIT_MAX
+        self.history_api_url = ""
+        self.history_api_token = ""
+        self.onebot_config_dir = os.environ.get(
+            "BIGROBOT_ONEBOT_CONFIG_DIR",
+            "/opt/bigrobot/napcat/rootfs/app/napcat/config",
+        )
         self.bot_ids: set[str] = {"3876137118"}
 
     # ------------------------------------------------------------------ lifecycle
@@ -110,7 +126,18 @@ class BigRobotRelationsPlugin(BasePlugin):
         self.max_inject_chars = max(300, min(1800, _as_int(cfg.get("max_inject_chars"), MAX_INJECT_CHARS)))
         self.max_notes = max(3, min(MAX_NOTES, _as_int(cfg.get("max_notes"), MAX_NOTES)))
         self.recent_context_enabled = _as_bool(cfg.get("recent_context_enabled"), True)
-        self.recent_context_max_messages = max(0, min(12, _as_int(cfg.get("recent_context_max_messages"), 8)))
+        self.recent_context_max_messages = max(
+            0, min(MAX_RECENT_MESSAGES, _as_int(cfg.get("recent_context_max_messages"), MAX_RECENT_MESSAGES))
+        )
+        self.history_fetch_enabled = _as_bool(cfg.get("history_fetch_enabled"), True)
+        self.history_fetch_max_messages = max(
+            1, min(HISTORY_LIMIT_MAX, _as_int(cfg.get("history_fetch_max_messages"), HISTORY_LIMIT_MAX))
+        )
+        self.history_api_url = str(cfg.get("history_api_url") or "").strip()
+        self.history_api_token = str(cfg.get("history_api_token") or "").strip()
+        raw_dir = str(cfg.get("onebot_config_dir") or "").strip()
+        if raw_dir:
+            self.onebot_config_dir = raw_dir
         raw_bots = str(cfg.get("bot_qq_ids") or "3876137118")
         self.bot_ids = {x.strip() for x in raw_bots.replace("，", ",").split(",") if x.strip()}
         if "3876137118" not in self.bot_ids:
@@ -347,6 +374,98 @@ class BigRobotRelationsPlugin(BasePlugin):
             result["error"] = "没记住"
         return json.dumps(result, ensure_ascii=False)
 
+    # ------------------------------------------------------------------ on-demand history
+
+    def _resolve_onebot_http(self) -> tuple[str, str]:
+        if self.history_api_url:
+            return self.history_api_url.rstrip("/"), self.history_api_token
+        patterns = [
+            os.path.join(self.onebot_config_dir, f"onebot11_{bid}.json") for bid in sorted(self.bot_ids)
+        ] + [
+            os.path.join(self.onebot_config_dir, "onebot11_*.json"),
+            os.path.join(self.onebot_config_dir, "onebot11.json"),
+        ]
+        seen: set[str] = set()
+        for pattern in patterns:
+            for path in sorted(glob.glob(pattern)):
+                if path in seen or not os.path.isfile(path):
+                    continue
+                seen.add(path)
+                try:
+                    data = json.load(open(path, encoding="utf-8"))
+                except Exception:
+                    continue
+                servers = ((data.get("network") or {}).get("httpServers") or [])
+                for srv in servers:
+                    if not isinstance(srv, dict) or not srv.get("enable", True):
+                        continue
+                    host = str(srv.get("host") or "127.0.0.1").strip()
+                    if host in ("0.0.0.0", "::", "[::]"):
+                        host = "127.0.0.1"
+                    port = _as_int(srv.get("port"), 3000)
+                    if port <= 0:
+                        continue
+                    return f"http://{host}:{port}", str(srv.get("token") or "")
+        raise RuntimeError("找不到可用的 NapCat OneBot HTTP 配置")
+
+    def _fetch_group_history_sync(self, group_id: str, count: int) -> dict:
+        url, token = self._resolve_onebot_http()
+        endpoint = url + "/get_group_msg_history"
+        body = json.dumps({"group_id": int(group_id), "count": int(count)}).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"OneBot HTTP {exc.code}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
+        try:
+            res = json.loads(raw)
+        except Exception as exc:
+            raise RuntimeError("OneBot 返回不是 JSON") from exc
+        if not isinstance(res, dict) or res.get("retcode") not in (0, "0", None):
+            if isinstance(res, dict):
+                msg = res.get("message") or res.get("wording") or ""
+                code = res.get("retcode")
+            else:
+                msg, code = "", ""
+            raise RuntimeError(f"OneBot 返回错误：{str(msg)[:120] or code}")
+        data = res.get("data")
+        messages = data.get("messages") if isinstance(data, dict) else data
+        if not isinstance(messages, list):
+            messages = []
+        lines = format_history_messages(messages, self.bot_ids, limit=count)
+        return {
+            "ok": True,
+            "group_id": group_id,
+            "count": len(lines),
+            "messages": "\n".join(lines),
+        }
+
+    async def fetch_group_history_tool(self, group_id, count=None) -> str:
+        self.sync_config()
+        if not self.history_fetch_enabled:
+            return json.dumps({"ok": False, "error": "按需拉取群聊记录已关闭"}, ensure_ascii=False)
+        gid = _s(group_id)
+        if not gid.isdigit():
+            return json.dumps({"ok": False, "error": "只能在群聊里拉取群消息"}, ensure_ascii=False)
+        n = _as_int(count, self.history_fetch_max_messages)
+        n = max(1, min(self.history_fetch_max_messages, n))
+        try:
+            result = await asyncio.to_thread(self._fetch_group_history_sync, gid, n)
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps(
+                {"ok": False, "error": f"拉取群聊记录失败：{str(exc)[:160]}"},
+                ensure_ascii=False,
+            )
+        if not result.get("count"):
+            result["hint"] = "最近没有拉到可读的群聊消息（可能都是图片/敏感内容或没有新消息）"
+        return json.dumps(result, ensure_ascii=False)
+
     # ------------------------------------------------------------------ status
 
     def status_line(self) -> str:
@@ -359,6 +478,7 @@ class BigRobotRelationsPlugin(BasePlugin):
             self.store.status_line(),
             f"注入：{'开' if self.inject_enabled else '关'}；自动记群昵称：{'开' if self.auto_learn_names else '关'}；"
             f"最近群聊背景：{'开' if self.recent_context_enabled else '关'}（最近 {self.recent_context_max_messages} 条）；"
+            f"按需拉取历史：{'开' if self.history_fetch_enabled else '关'}（最多 {self.history_fetch_max_messages} 条）；"
             f"同群展示上限：{self.max_other_peers} 人；单条注入上限：{self.max_inject_chars} 字",
             "群友命令：/印象、/印象 加 <内容>、/印象 外号 <外号>、/印象 删 <序号>、/印象 清空",
             "管理员：/印象 名单、/印象 给 <QQ或群昵称> <内容>、/印象 群加 <内容>、/印象 群删 <序号>、/印象 忘 <QQ或群昵称>",

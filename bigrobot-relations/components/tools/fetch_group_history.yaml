@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Tool
+metadata:
+  name: fetch_group_history
+  label:
+    en_US: Fetch group history
+    zh_Hans: 拉取群聊记录
+  description:
+    en_US: 'Fetch the most recent group messages from the current QQ group on demand (up to 100, default 100), formatted as time + sender + short text. Use only when the user explicitly asks you to look at earlier/above group messages and the 30-message recent background is not enough.'
+    zh_Hans: '按需拉取当前 QQ 群最近最多 100 条群聊消息（默认 100 条），格式为时间 + 发言人 + 摘要。只在用户明确让你看“上面的消息/前面群友说了什么”，且最近 30 条群聊背景不够用时调用。'
+spec:
+  parameters:
+    type: object
+    properties:
+      count:
+        type: integer
+        description: 'Number of recent messages to fetch, 1-100. Default 100; only lower it when the user asks for fewer.'
+        minimum: 1
+        maximum: 100
+        default: 100
+    additionalProperties: false
+  llm_prompt: |
+    当群里有人 @ 你或引用你，并明确让你“看上面的信息 / 往上看 / 前面大家聊了什么 / 刚那条发的是什么”，而当前附带的最近群聊背景（30 条）不够时，调用 fetch_group_history 拉本群最近最多 100 条消息。
+    返回内容是滚动摘要：图片/表情/文件只显示占位符，不含原图；敏感/凭据消息会被跳过。
+    不要每次回复都调用；如果当前消息和最近 30 条背景已经能回答，就别调。
+    拉取后只根据返回内容里真实存在的消息回答，不存在的别编；如果 count=0 就直说没拉到可读记录。
+execution:
+  python:
+    path: fetch_group_history.py
+    attr: FetchGroupHistory

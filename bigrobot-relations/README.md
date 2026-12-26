@@ -68,6 +68,11 @@ LangBot 的多轮上下文和 `LongTermMemory` 是**按会话隔离**的：它�
 | `max_other_peers` | `6` | 注入里最多带几位同群熟人（0–12） |
 | `max_inject_chars` | `900` | 注入块硬上限（300–1800） |
 | `max_notes` | `12` | 每人最多保留几条印象（3–12） |
+| `recent_context_enabled` | `true` | 记录并注入最近群聊背景 |
+| `recent_context_max_messages` | `30` | 最近群聊背景最多注入几条（0–30） |
+| `history_fetch_enabled` | `true` | 允许模型按需调用 `fetch_group_history` 拉取群聊历史 |
+| `history_fetch_max_messages` | `100` | 单次按需拉取上限（1–100） |
+| `bot_qq_ids` | `3876137118` | 机器人自己的 QQ 号，不记入背景/历史 |
 
 ## 权限
 
@@ -101,3 +106,9 @@ lbp build
 - 监听 `GroupMessageReceived` 记录每群最近 12 条人类群消息的截断摘要（图片记 `[图片]`，不记机器人/触发消息/敏感凭据），群聊背景只作接话参考。
 - 群友印象与最近群聊背景改注入到当前用户消息尾部，并加 `[群友·昵称]` 前缀；不再改动 system 提示，保持人设静态前缀稳定以提升 prompt cache 命中。
 - 持久化 `recent` 滚动缓冲（最多 80 个群），新增配置 `recent_context_enabled`、`recent_context_max_messages`、`bot_qq_ids`；测试 24 passed。
+
+## 0.0.4 更新（最近背景 30 条 + 按需拉取 100 条）
+
+- 最近群聊背景窗口扩大为默认 30 条（缓冲每群保留 30 条，注入总上限 2400 字，仍只存短摘要/占位符）。
+- 新增 LLM 工具 `fetch_group_history`：用户让看“上面的消息/前面群友说了什么”而 30 条背景不够时，通过 NapCat OneBot HTTP 自动拉当前群最近最多 100 条，过滤机器人、隐私凭据和敏感内容后再给模型。
+- 新增 `history_fetch_enabled`、`history_fetch_max_messages` 配置；单测覆盖格式化、过滤、截断与参数钳制。

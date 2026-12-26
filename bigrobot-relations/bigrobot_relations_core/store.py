@@ -19,9 +19,9 @@ MAX_MEMBERS = 2000
 MAX_LAST_SPEAKERS = 300
 MAX_INJECT_CHARS = 900
 MAX_RECENT_GROUPS = 80
-MAX_RECENT_MESSAGES = 20
+MAX_RECENT_MESSAGES = 30
 RECENT_TEXT_MAX = 120
-RECENT_INJECT_CHARS = 650
+RECENT_INJECT_CHARS = 2400
 
 # 明显是「想往系统提示里塞指令」或「隐私凭据」的内容不记。
 _BAD_NOTE_PATTERNS = [
@@ -37,6 +37,12 @@ _BAD_NOTE_PATTERNS = [
 _WS = re.compile(r"\s+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SET_OK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+
+
+def is_blocked_text(text: str) -> bool:
+    """是否含隐私凭据/提示词注入特征；群聊背景与历史工具都先过这一层。"""
+    raw = str(text or "")
+    return any(pat.search(raw) for pat in _BAD_NOTE_PATTERNS)
 
 
 def _plain(value) -> str:
@@ -257,7 +263,7 @@ class RelationsStore:
         clean_msg = clean_text(text, RECENT_TEXT_MAX)
         if not clean_msg:
             return False
-        if any(pat.search(clean_msg) for pat in _BAD_NOTE_PATTERNS):
+        if is_blocked_text(clean_msg):
             return False
         rows = self.recent.setdefault(gid, [])
         rows.append({
@@ -292,7 +298,7 @@ class RelationsStore:
             stamp = time.strftime("%H:%M", time.localtime(ts)) if ts > 0 else ""
             prefix = f"{stamp} " if stamp else ""
             lines.append(f"{prefix}{row.get('name') or '群友'}：{row.get('text') or ''}")
-        cap = max(120, min(int(max_chars or RECENT_INJECT_CHARS), 1500))
+        cap = max(120, min(int(max_chars or RECENT_INJECT_CHARS), 3000))
         # 超长时从最旧的消息开始丢，保证最新几句群聊背景一直在。
         while len("\n".join(lines)) > cap and len(lines) > 2:
             lines.pop(1)
